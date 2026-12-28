@@ -105,12 +105,14 @@ function checkRules(feature, rules, lines) {
     }
   }
   for (const node of [feature, ...rules, ...scenariosOf(feature), ...rules.flatMap(scenariosOf)]) {
+    let index = node.location.line - 1
     for (const text of node.description.split('\n')) {
+      const at = lines.indexOf(text.replace(/\r$/, ''), index + 1)
+      if (at !== -1) index = at
       const word = text.trim().match(/^([^\s:：]+)\s*[:：]/)?.[1]
       if (!word || !['ルール', 'シナリオ'].some((keyword) => distance(word, keyword) <= 1)) continue
-      const line = lines.indexOf(text.replace(/\r$/, ''), node.location.line) + 1
       problems.push({
-        line: line || node.location.line,
+        line: index + 1,
         message: `「${text.trim()}」が説明文として読まれている。「ルール:」「シナリオ:」の書き間違いかもしれない（コロンは半角）`,
       })
     }
@@ -130,11 +132,16 @@ function checkExamples(rule) {
     if (!scenario.steps.some((step) => step.keywordType === 'Outcome')) {
       add('に「ならば」（結果）がない')
     }
-    const usesTable = scenario.steps.some((step) => /<[^<>]+>/.test(step.text))
+    const usesTable = scenario.steps.flatMap(stepTexts).some((text) => /<[^<>]+>/.test(text))
     const hasRows = scenario.examples.some((examples) => examples.tableBody.length > 0)
     if ((usesTable || scenario.examples.length > 0) && !hasRows) add('の「例:」の表に値がない')
     return problems
   })
+}
+
+function stepTexts({ text, docString, dataTable }) {
+  const cells = dataTable?.rows.flatMap((row) => row.cells.map((cell) => cell.value)) ?? []
+  return [text, docString?.content ?? '', ...cells]
 }
 
 function findUnconfirmed(feature, rules) {
