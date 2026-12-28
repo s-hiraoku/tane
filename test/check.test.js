@@ -3,12 +3,14 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { check } from '../bin/check.js'
+import { check as checkFiles } from '../bin/check.js'
 
 // スキルに載せている書き方の見本を、そのまま正しい例として使う。
 const skill = readFileSync(new URL('../.claude/skills/tane/SKILL.md', import.meta.url), 'utf8')
 const sample = skill.match(/```gherkin\n([\s\S]*?)```/)[1]
 const good = sample.replace(' @未確認', '')
+
+const check = (source) => checkFiles([{ file: 'a.tane', source }])
 
 function lineOf(source, text) {
   return source.split('\n').findIndex((line) => line.includes(text)) + 1
@@ -20,7 +22,13 @@ function edit(from, to) {
 }
 
 test('スキルの見本は、@未確認 のほかに問題がない', () => {
-  assert.deepEqual(check(good), { ruleCount: 2, complete: [], checkable: [], unconfirmed: [] })
+  assert.deepEqual(check(good), {
+    ruleCounts: [{ file: 'a.tane', count: 2 }],
+    complete: [],
+    checkable: [],
+    consistent: [],
+    unconfirmed: [],
+  })
   const { unconfirmed } = check(sample)
   assert.deepEqual(unconfirmed.map(({ line }) => line), [lineOf(sample, '@未確認')])
 })
@@ -91,13 +99,49 @@ test('Gherkin として読めない時は、行番号を出す', () => {
   assert.match(check('').unreadable[0].message, /「機能:」/)
 })
 
+const feature = `# language: ja
+機能: 精算
+  渡し終えたかがわかる。
+
+  ルール: 渡したら、印が付く
+    シナリオ: 1人が渡す
+      もし Bが渡す
+      ならば Bに「済み」と出る
+`
+const checkApp = (app, source) =>
+  checkFiles([{ file: 'アプリ.tane', source: app }, { file: '精算.tane', source }])
+
+test('複数のファイルを、1つのアプリとして調べる', () => {
+  const { ruleCounts, complete, consistent } = checkApp(good, feature)
+  assert.deepEqual(ruleCounts.map(({ count }) => count), [2, 1])
+  assert.deepEqual([complete, consistent], [[], []])
+  const appWithoutRules = good.slice(0, good.indexOf('  ルール:'))
+  assert.deepEqual(checkApp(appWithoutRules, feature).complete, [])
+})
+
+test('機能のファイルに、全体の項目を書いたら見つける', () => {
+  const source = feature.replace('がわかる。', 'がわかる。\n\n  しないこと: 外貨')
+  const { complete } = checkApp(good, source)
+  assert.deepEqual(complete.map(({ file, line }) => [file, line]), [['精算.tane', lineOf(source, '外貨')]])
+})
+
+test('同じ言葉と、ファイルをまたいだ同じルールを見つける', () => {
+  const repeatedWord = edit('- 負担:', '- 参加者: 会の全員\n  - 負担:')
+  assert.match(check(repeatedWord).consistent[0].message, /言葉「参加者」/)
+  const source = feature.replace('渡したら、印が付く', '余りは、先に追加した人から1円ずつ持つ')
+  const [problem] = checkApp(good, source).consistent
+  assert.equal(problem.file, '精算.tane')
+  assert.match(problem.message, /アプリ\.tane:\d+ にもある/)
+})
+
 test('コマンドは、下書きなら1、読めなければ2を返し、判定できないものを合格と言わない', () => {
   const path = (relative) => fileURLToPath(new URL(relative, import.meta.url))
   const run = (...args) => spawnSync(process.execPath, [path('../bin/tane.js'), ...args], { encoding: 'utf8' })
   const draft = run(path('../見本/冷蔵庫メモ.tane'))
   assert.equal(draft.status, 1)
-  assert.match(draft.stdout, /3\. 食い違わない: 機械ではわからない/)
+  assert.match(draft.stdout, /4\. これだけで作れる: 機械ではわからない/)
   assert.doesNotMatch(draft.stdout, /合格/)
+  assert.match(run(path('../見本/まちの図書室')).stdout, /ルール 22個/)
   assert.equal(run('ない.tane').status, 2)
   assert.equal(run().status, 2)
 })
