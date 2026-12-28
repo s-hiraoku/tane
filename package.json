@@ -7,7 +7,7 @@
   "bin": { "tane": "bin/tane.js" },
   "files": ["bin"],
   "scripts": { "test": "node --test" },
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=22" },
   "dependencies": {
     "@cucumber/gherkin": "^43.1.2",
     "@cucumber/messages": "^35.0.0"

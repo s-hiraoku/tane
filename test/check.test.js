@@ -56,6 +56,12 @@ test('公式の部品が見逃す「ルール:」の書き間違いを、行番�
   }
 })
 
+test('同じ書き間違いが続いても、それぞれの行番号を出す', () => {
+  const source = edit('  ルール: 余りは、', '  ルール： 同じ\n  ルール： 同じ\n  ルール: 余りは、')
+  const first = lineOf(source, 'ルール： 同じ')
+  assert.deepEqual(check(source).complete.map(({ line }) => line), [first, first + 1])
+})
+
 test('例のないルールと、結果のない例を見つける', () => {
   const noExample = good + '\n  ルール: いい感じに動く\n'
   assert.match(check(noExample).checkable[0].message, /「いい感じに動く」に例/)
@@ -75,6 +81,15 @@ test('値のない表を見つける', () => {
 `
   assert.match(check(outline).checkable[0].message, /表に値がない/)
   assert.deepEqual(check(outline + '        | 0 |\n').checkable, [])
+
+  const inCell = `${good}
+  ルール: 金額を並べる
+    シナリオアウトライン: 表の中の値
+      もし 次の金額を入れる
+        | <金額> |
+      ならば 支払いは増えない
+`
+  assert.match(check(inCell).checkable[0].message, /表に値がない/)
 })
 
 test('Gherkin として読めない時は、行番号を出す', () => {
