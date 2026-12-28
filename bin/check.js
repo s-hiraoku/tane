@@ -5,30 +5,53 @@ const ITEMS = ['言葉', '外とのつながり', 'しないこと', '自由に�
 const UNCONFIRMED = '@未確認'
 
 /**
- * .tane の中身を調べ、機械でわかる問題を返す。
+ * 1つのアプリの遺伝子を調べ、機械でわかる問題を返す。
+ * files は { file, source } の並びで、先頭がアプリ全体のこと、残りは機能ごとのファイル。
  * unreadable があれば Gherkin として読めておらず、ほかの項目は調べていない。
  */
-export function check(source) {
-  let feature
+export function check(files) {
+  const parsed = files.map(({ file, source }) => ({ file, source, ...parse(source) }))
+  const unreadable = collect(parsed, ({ errors }) => errors)
+  if (unreadable.length > 0) return { unreadable }
+
+  const genes = parsed.map(({ file, source, feature }) => ({
+    file,
+    feature,
+    lines: source.split(/\r?\n/),
+    rules: feature.children.flatMap((child) => child.rule ?? []),
+  }))
+  const [app, ...features] = genes
+  return {
+    ruleCounts: genes.map(({ file, rules }) => ({ file, count: rules.length })),
+    complete: [
+      ...collect([app], ({ feature, lines }) => checkApp(feature, lines)),
+      ...collect(features, ({ feature, lines }) => checkFeature(feature, lines)),
+      ...collect(genes, (gene) => checkRules(gene, features.length > 0 && gene === app)),
+    ],
+    checkable: collect(genes, ({ rules }) => rules.flatMap(checkExamples)),
+    consistent: [
+      ...collect([app], ({ feature, lines }) => findRepeatedWords(feature, lines)),
+      ...findRepeatedRules(genes),
+    ],
+    unconfirmed: collect(genes, ({ feature, rules }) => findUnconfirmed(feature, rules)),
+  }
+}
+
+function collect(genes, find) {
+  return genes.flatMap((gene) => find(gene).map((problem) => ({ file: gene.file, ...problem })))
+}
+
+function parse(source) {
   try {
     const parser = new Parser(
       new AstBuilder(IdGenerator.incrementing()),
       new GherkinClassicTokenMatcher()
     )
-    feature = parser.parse(source).feature
+    const { feature } = parser.parse(source)
+    return { feature, errors: feature ? [] : [{ line: 1, message: '「機能:」がない' }] }
   } catch (error) {
     if (!error.errors && !error.location) throw error
-    return { unreadable: readErrors(error, source) }
-  }
-  if (!feature) return { unreadable: [{ line: 1, message: '「機能:」がない' }] }
-
-  const rules = feature.children.flatMap((child) => child.rule ?? [])
-  const lines = source.split(/\r?\n/)
-  return {
-    ruleCount: rules.length,
-    complete: [...checkItems(feature, lines), ...checkRules(feature, rules, lines)],
-    checkable: rules.flatMap(checkExamples),
-    unconfirmed: findUnconfirmed(feature, rules),
+    return { errors: readErrors(error, source) }
   }
 }
 
@@ -46,40 +69,81 @@ function readErrors(error, source) {
   return found
 }
 
-function checkItems(feature, lines) {
-  const start = feature.location.line
-  const end = descriptionEnd(feature, lines)
-  const found = new Map()
-  let purpose = false
-  let current
-  for (let line = start + 1; line < end; line++) {
+/** 機能の説明文を、目的と項目ごとの行に分ける。 */
+function readDescription(feature, lines) {
+  const purpose = []
+  const items = new Map()
+  let current = purpose
+  for (let line = feature.location.line + 1; line < descriptionEnd(feature, lines); line++) {
     const text = lines[line - 1].trim()
     if (!text || text.startsWith('#')) continue
     const item = ITEMS.find((name) => new RegExp(`^${name}\\s*([:：]|$)`).test(text))
-    if (item) {
-      const body = text.slice(item.length).replace(/^\s*[:：]\s*/, '')
-      current = { line, filled: body !== '' }
-      found.set(item, current)
-    } else if (current) {
-      current.filled = true
-    } else {
-      purpose = true
+    if (!item) {
+      current.push({ line, text })
+      continue
     }
+    const body = text.slice(item.length).replace(/^\s*[:：]\s*/, '')
+    current = body ? [{ line, text: body }] : []
+    items.set(item, { line, content: current })
   }
+  return { purpose, items }
+}
 
-  const problems = []
-  if (!purpose) problems.push({ line: start, message: '目的がない。「機能:」のすぐ下に書く' })
-  for (const item of ITEMS) {
-    if (!found.has(item)) {
-      problems.push({ line: start, message: `「${item}」がない。なければ「${item}: なし」と書く` })
-    } else if (!found.get(item).filled) {
+function checkPurpose(feature, purpose) {
+  return purpose.length
+    ? []
+    : [{ line: feature.location.line, message: '目的がない。「機能:」のすぐ下に書く' }]
+}
+
+function checkApp(feature, lines) {
+  const { purpose, items } = readDescription(feature, lines)
+  const problems = checkPurpose(feature, purpose)
+  for (const name of ITEMS) {
+    const item = items.get(name)
+    if (!item) {
       problems.push({
-        line: found.get(item).line,
-        message: `「${item}」の中身がない。なければ「なし」と書く`,
+        line: feature.location.line,
+        message: `「${name}」がない。なければ「${name}: なし」と書く`,
       })
+    } else if (item.content.length === 0) {
+      problems.push({ line: item.line, message: `「${name}」の中身がない。なければ「なし」と書く` })
     }
   }
   return problems
+}
+
+function checkFeature(feature, lines) {
+  const { purpose, items } = readDescription(feature, lines)
+  const misplaced = [...items].map(([name, { line }]) => ({
+    line,
+    message: `「${name}」は、アプリ.tane にまとめて書く`,
+  }))
+  return [...checkPurpose(feature, purpose), ...misplaced]
+}
+
+function findRepeatedWords(feature, lines) {
+  const words = readDescription(feature, lines).items.get('言葉')?.content ?? []
+  const seen = new Map()
+  return words.flatMap(({ line, text }) => {
+    const word = text.match(/^[-*]\s*([^:：]+?)\s*[:：]/)?.[1]
+    if (!word) return []
+    if (seen.has(word)) return [{ line, message: `言葉「${word}」は、${seen.get(word)}行目でも決めている` }]
+    seen.set(word, line)
+    return []
+  })
+}
+
+function findRepeatedRules(genes) {
+  const seen = new Map()
+  return collect(genes, ({ file, rules }) =>
+    rules.flatMap((rule) => {
+      const name = rule.name.replace(/\s/g, '')
+      const line = rule.location.line
+      if (seen.has(name)) return [{ line, message: `ルール「${rule.name}」は、${seen.get(name)} にもある` }]
+      seen.set(name, `${file}:${line}`)
+      return []
+    })
+  )
 }
 
 /** 機能の説明文が終わる行。最初のルールやシナリオ（付いているタグを含む）の行。 */
@@ -90,9 +154,9 @@ function descriptionEnd(feature, lines) {
   return Math.min(node.location.line, ...(node.tags ?? []).map((tag) => tag.location.line))
 }
 
-function checkRules(feature, rules, lines) {
+function checkRules({ feature, rules, lines }, mayBeEmpty) {
   const problems = []
-  if (rules.length === 0) {
+  if (rules.length === 0 && !mayBeEmpty) {
     problems.push({ line: feature.location.line, message: '「ルール:」が1つもない' })
   }
   // 書き間違えた「ルール:」は説明文として読まれ、続くシナリオは1つ前のものに付いてしまう。
