@@ -1,0 +1,15 @@
+{
+  "name": "tane",
+  "version": "0.1.0",
+  "private": true,
+  "description": "アプリの遺伝子（.tane）が成り立っているかを調べる",
+  "type": "module",
+  "bin": { "tane": "bin/tane.js" },
+  "files": ["bin"],
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@cucumber/gherkin": "^43.1.2",
+    "@cucumber/messages": "^35.0.0"
+  }
+}
