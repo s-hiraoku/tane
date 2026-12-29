@@ -248,10 +248,11 @@ function findUnconfirmed(feature, rules, lines) {
       .map((tag) => ({ line: tag.location.line, message: `${label}「${node.name}」` }))
   )
   // タグはルールと例にしか付けられないので、目的や「しないこと」では行の終わりの印を数える。
-  const { purpose, items } = readDescription(feature, lines)
-  const described = [purpose, ...[...items.values()].map(({ content }) => content)]
-    .flat()
-    .filter(({ text }) => text.endsWith(UNCONFIRMED))
+  const start = feature.location.line
+  const described = lines
+    .slice(start, descriptionEnd(feature, lines) - 1)
+    .map((text, index) => ({ line: start + index + 1, text: text.trim() }))
+    .filter(({ text }) => !text.startsWith('#') && text.endsWith(UNCONFIRMED))
     .map(({ line, text }) => ({ line, message: `「${text.slice(0, -UNCONFIRMED.length).trim()}」` }))
   return [...tagged, ...described].sort((a, b) => a.line - b.line)
 }
