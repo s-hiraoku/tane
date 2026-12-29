@@ -17,8 +17,11 @@ process.exitCode = Math.max(...paths.map(report))
 /** 結果を表示し、終了コードを返す。0: 機械でわかる問題なし、1: 下書き、2: 読めない */
 function report(path) {
   let files
+  let nested
   try {
-    files = listFiles(path).map((file) => ({ file, source: readFileSync(file, 'utf8') }))
+    const listed = listFiles(path)
+    nested = listed.nested
+    files = listed.paths.map((file) => ({ file, source: readFileSync(file, 'utf8') }))
   } catch (error) {
     if (!error.code) throw error
     console.error(`${error.path ?? path}: 開けない（${error.code}）`)
@@ -36,6 +39,14 @@ function report(path) {
   }
 
   const { ruleCounts, complete, checkable, consistent, unconfirmed } = result
+  const completeProblems = [
+    ...complete,
+    ...nested.map((file) => ({
+      file,
+      line: 1,
+      message: '入れ子のフォルダにあるので調べない（機能ごとのファイルは直下に置く）',
+    })),
+  ]
   const total = ruleCounts.reduce((sum, { count }) => sum + count, 0)
   console.log(`${path}: ルール ${total}個`)
   for (const { file, count } of ruleCounts) {
@@ -44,8 +55,8 @@ function report(path) {
       console.log(`   ${file}: ルールが${RULES_PER_FILE}個を超えた。機能ごとのファイルに分けると読みやすい`)
     }
   }
-  console.log(`1. そろっている: ${complete.length ? 'いいえ' : '書く場所はそろっている。中身は AI の確認が要る'}`)
-  list(complete)
+  console.log(`1. そろっている: ${completeProblems.length ? 'いいえ' : '書く場所はそろっている。中身は AI の確認が要る'}`)
+  list(completeProblems)
   console.log(
     `2. 確かめられる: ${checkable.length ? 'いいえ' : 'どのルールにも例がある。結果で合否がわかるかは AI の確認が要る'}`
   )
@@ -60,20 +71,24 @@ function report(path) {
   )
   list(unconfirmed)
 
-  const draft = complete.length + checkable.length + consistent.length + unconfirmed.length > 0
+  const draft = completeProblems.length + checkable.length + consistent.length + unconfirmed.length > 0
   console.log(draft ? '結果: 下書き' : '結果: 機械でわかる問題はない。残りの確認が済むまでは、まだ下書き')
   return draft ? 1 : 0
 }
 
-/** 調べるファイルの並び。フォルダなら アプリ.tane を先頭にし、入れ子のフォルダにあるものは知らせるだけにする。 */
+/** 調べるファイルの並びと、入れ子のフォルダにあったファイル。フォルダなら アプリ.tane を先頭にする。 */
 function listFiles(path) {
-  if (!statSync(path).isDirectory()) return [path]
+  if (!statSync(path).isDirectory()) return { paths: [path], nested: [] }
   const genes = readdirSync(path, { recursive: true }).filter((name) => name.endsWith('.tane'))
-  const nested = genes.filter((name) => dirname(name) !== '.')
-  for (const name of nested) console.log(`${join(path, name)}: 入れ子のフォルダにあるので調べない`)
-  const features = genes
-    .filter((name) => !nested.includes(name) && name.normalize('NFC') !== APP_FILE)
+  const nested = genes
+    .filter((name) => dirname(name) !== '.')
     .map((name) => join(path, name))
     .sort()
-  return [join(path, APP_FILE), ...features]
+  const topLevel = genes.filter((name) => dirname(name) === '.')
+  const appFile = topLevel.find((name) => name.normalize('NFC') === APP_FILE) ?? APP_FILE
+  const features = topLevel
+    .filter((name) => name.normalize('NFC') !== APP_FILE)
+    .map((name) => join(path, name))
+    .sort()
+  return { paths: [join(path, appFile), ...features], nested }
 }
