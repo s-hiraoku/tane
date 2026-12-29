@@ -36,7 +36,7 @@ export function check(files) {
       ...collect([app], ({ feature, lines }) => findRepeatedWords(feature, lines)),
       ...findRepeatedRules(genes),
     ],
-    unconfirmed: collect(genes, ({ feature, rules }) => findUnconfirmed(feature, rules)),
+    unconfirmed: collect(genes, ({ feature, rules, lines }) => findUnconfirmed(feature, rules, lines)),
   }
 }
 
@@ -241,14 +241,19 @@ function findTagTypos(feature, rules) {
     .sort((a, b) => a.line - b.line)
 }
 
-function findUnconfirmed(feature, rules) {
-  return taggedNodes(feature, rules)
-    .flatMap(({ node, label }) =>
-      node.tags
-        .filter((tag) => tag.name === UNCONFIRMED)
-        .map((tag) => ({ line: tag.location.line, message: `${label}「${node.name}」` }))
-    )
-    .sort((a, b) => a.line - b.line)
+function findUnconfirmed(feature, rules, lines) {
+  const tagged = taggedNodes(feature, rules).flatMap(({ node, label }) =>
+    node.tags
+      .filter((tag) => tag.name === UNCONFIRMED)
+      .map((tag) => ({ line: tag.location.line, message: `${label}「${node.name}」` }))
+  )
+  // タグはルールと例にしか付けられないので、目的や「しないこと」では行の終わりの印を数える。
+  const { purpose, items } = readDescription(feature, lines)
+  const described = [purpose, ...[...items.values()].map(({ content }) => content)]
+    .flat()
+    .filter(({ text }) => text.endsWith(UNCONFIRMED))
+    .map(({ line, text }) => ({ line, message: `「${text.slice(0, -UNCONFIRMED.length).trim()}」` }))
+  return [...tagged, ...described].sort((a, b) => a.line - b.line)
 }
 
 function scenariosOf(node) {

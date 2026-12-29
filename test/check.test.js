@@ -35,6 +35,19 @@ test('スキルの見本は、@未確認 のほかに問題がない', () => {
   assert.deepEqual(unconfirmed.map(({ line }) => line), [lineOf(sample, '@未確認')])
 })
 
+test('目的や項目の行の終わりに付けた @未確認 を数える', () => {
+  const source = edit('しないこと: ログイン、外貨', 'しないこと: ログイン、外貨 @未確認').replace(
+    'すぐわかる。',
+    'すぐわかる。 @未確認'
+  )
+  const { complete, unconfirmed } = check(source)
+  assert.deepEqual(complete, [])
+  assert.deepEqual(unconfirmed.map(({ line }) => line), [
+    lineOf(source, 'すぐわかる。'),
+    lineOf(source, 'しないこと'),
+  ])
+})
+
 test('要る項目が欠けていると見つける', () => {
   for (const item of ['外とのつながり: なし', 'しないこと: ログイン、外貨', '自由に決めてよいこと: 見た目、使う技術']) {
     const { complete } = check(edit(item, ''))
