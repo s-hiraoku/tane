@@ -12,7 +12,7 @@ const skill = readFileSync(new URL('../.claude/skills/tane/SKILL.md', import.met
 const sample = skill.match(/```gherkin\n([\s\S]*?)```/)[1]
 const good = sample.replace(' @未確認', '')
 
-const check = (source) => checkFiles([{ file: 'a.tane', source }])
+const check = (source) => checkFiles([{ file: 'a.feature', source }])
 
 function lineOf(source, text) {
   return source.split('\n').findIndex((line) => line.includes(text)) + 1
@@ -25,7 +25,7 @@ function edit(from, to) {
 
 test('スキルの見本は、@未確認 のほかに問題がない', () => {
   assert.deepEqual(check(good), {
-    ruleCounts: [{ file: 'a.tane', count: 2 }],
+    ruleCounts: [{ file: 'a.feature', count: 2 }],
     complete: [],
     checkable: [],
     consistent: [],
@@ -111,7 +111,7 @@ const feature = `# language: ja
       ならば Bに「済み」と出る
 `
 const checkApp = (app, source) =>
-  checkFiles([{ file: 'アプリ.tane', source: app }, { file: '精算.tane', source }])
+  checkFiles([{ file: 'アプリ.feature', source: app }, { file: '精算.feature', source }])
 
 test('複数のファイルを、1つのアプリとして調べる', () => {
   const { ruleCounts, complete, consistent } = checkApp(good, feature)
@@ -124,7 +124,7 @@ test('複数のファイルを、1つのアプリとして調べる', () => {
 test('機能のファイルに、全体の項目を書いたら見つける', () => {
   const source = feature.replace('がわかる。', 'がわかる。\n\n  しないこと: 外貨')
   const { complete } = checkApp(good, source)
-  assert.deepEqual(complete.map(({ file, line }) => [file, line]), [['精算.tane', lineOf(source, '外貨')]])
+  assert.deepEqual(complete.map(({ file, line }) => [file, line]), [['精算.feature', lineOf(source, '外貨')]])
 })
 
 test('同じ言葉と、ファイルをまたいだ同じルールを見つける', () => {
@@ -132,8 +132,8 @@ test('同じ言葉と、ファイルをまたいだ同じルールを見つけ�
   assert.match(check(repeatedWord).consistent[0].message, /言葉「参加者」/)
   const source = feature.replace('渡したら、印が付く', '余りは、先に追加した人から1円ずつ持つ')
   const [problem] = checkApp(good, source).consistent
-  assert.equal(problem.file, '精算.tane')
-  assert.match(problem.message, /アプリ\.tane:\d+ にもある/)
+  assert.equal(problem.file, '精算.feature')
+  assert.match(problem.message, /アプリ\.feature:\d+ にもある/)
 })
 
 test('タグの書き間違いを見つける', () => {
@@ -152,12 +152,12 @@ test('タグの書き間違いを見つける', () => {
 
 test('機能のファイル名と「機能:」の名前が違うと見つける', () => {
   const { complete } = checkFiles([
-    { file: 'アプリ.tane', source: good },
-    { file: '支払い.tane', source: feature },
+    { file: 'アプリ.feature', source: good },
+    { file: '支払い.feature', source: feature },
   ])
   assert.deepEqual(
     complete.map(({ file, line }) => [file, line]),
-    [['支払い.tane', lineOf(feature, '機能: 精算')]]
+    [['支払い.feature', lineOf(feature, '機能: 精算')]]
   )
   assert.match(complete[0].message, /「精算」が、ファイル名「支払い」と違う/)
 })
@@ -165,26 +165,26 @@ test('機能のファイル名と「機能:」の名前が違うと見つける'
 test('コマンドは、下書きなら1、読めなければ2を返し、判定できないものを合格と言わない', () => {
   const path = (relative) => fileURLToPath(new URL(relative, import.meta.url))
   const run = (...args) => spawnSync(process.execPath, [path('../bin/tane.js'), ...args], { encoding: 'utf8' })
-  const draft = run(path('../見本/冷蔵庫メモ.tane'))
+  const draft = run(path('../見本/冷蔵庫メモ.feature'))
   assert.equal(draft.status, 1)
   assert.match(draft.stdout, /4\. これだけで作れる: 機械ではわからない/)
   assert.doesNotMatch(draft.stdout, /合格/)
   assert.match(run(path('../見本/まちの図書室')).stdout, /ルール 22個/)
-  assert.equal(run('ない.tane').status, 2)
+  assert.equal(run('ない.feature').status, 2)
   assert.equal(run().status, 2)
 })
 
-test('コマンドは、入れ子のフォルダの .tane を下書きにし、NFD 名の アプリ.tane も読める', () => {
+test('コマンドは、入れ子のフォルダの .feature を下書きにし、NFD 名の アプリ.feature も読める', () => {
   const path = (relative) => fileURLToPath(new URL(relative, import.meta.url))
   const run = (...args) => spawnSync(process.execPath, [path('../bin/tane.js'), ...args], { encoding: 'utf8' })
   const dir = mkdtempSync(join(tmpdir(), 'tane-test-'))
   try {
-    writeFileSync(join(dir, 'アプリ.tane'.normalize('NFD')), good)
-    writeFileSync(join(dir, '精算.tane'), feature)
+    writeFileSync(join(dir, 'アプリ.feature'.normalize('NFD')), good)
+    writeFileSync(join(dir, '精算.feature'), feature)
     assert.equal(run(dir).status, 0)
 
     mkdirSync(join(dir, 'sub'))
-    writeFileSync(join(dir, 'sub', '精算.tane'), feature)
+    writeFileSync(join(dir, 'sub', '精算.feature'), feature)
     const nested = run(dir)
     assert.equal(nested.status, 1)
     assert.match(nested.stdout, /入れ子のフォルダ/)

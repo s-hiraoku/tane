@@ -117,14 +117,14 @@ function checkApp(feature, lines) {
 
 function checkFeature(feature, lines, file) {
   const { purpose, items } = readDescription(feature, lines)
-  const expected = basename(file, '.tane').normalize('NFC')
+  const expected = basename(file, '.feature').normalize('NFC')
   const nameMismatch =
     expected === feature.name.trim().normalize('NFC')
       ? []
       : [{ line: feature.location.line, message: `機能の名前「${feature.name}」が、ファイル名「${expected}」と違う` }]
   const misplaced = [...items].map(([name, { line }]) => ({
     line,
-    message: `「${name}」は、アプリ.tane にまとめて書く`,
+    message: `「${name}」は、アプリ.feature にまとめて書く`,
   }))
   return [...nameMismatch, ...checkPurpose(feature, purpose), ...misplaced]
 }
