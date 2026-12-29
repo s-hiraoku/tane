@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { check as checkFiles } from '../bin/check.js'
@@ -134,6 +136,32 @@ test('同じ言葉と、ファイルをまたいだ同じルールを見つけ�
   assert.match(problem.message, /アプリ\.tane:\d+ にもある/)
 })
 
+test('タグの書き間違いを見つける', () => {
+  for (const [typo, expected] of [
+    ['@未確', '@未確認'],
+    ['@人がみる', '@人が見る'],
+  ]) {
+    const source = edit('@人が見る', typo)
+    const { complete } = check(source)
+    assert.equal(complete.length, 1)
+    assert.equal(complete[0].line, lineOf(source, typo))
+    assert.match(complete[0].message, new RegExp(`「${typo}」は「${expected}」`))
+  }
+  assert.deepEqual(check(edit('@人が見る', '@人が見る @独自タグ')).complete, [])
+})
+
+test('機能のファイル名と「機能:」の名前が違うと見つける', () => {
+  const { complete } = checkFiles([
+    { file: 'アプリ.tane', source: good },
+    { file: '支払い.tane', source: feature },
+  ])
+  assert.deepEqual(
+    complete.map(({ file, line }) => [file, line]),
+    [['支払い.tane', lineOf(feature, '機能: 精算')]]
+  )
+  assert.match(complete[0].message, /「精算」が、ファイル名「支払い」と違う/)
+})
+
 test('コマンドは、下書きなら1、読めなければ2を返し、判定できないものを合格と言わない', () => {
   const path = (relative) => fileURLToPath(new URL(relative, import.meta.url))
   const run = (...args) => spawnSync(process.execPath, [path('../bin/tane.js'), ...args], { encoding: 'utf8' })
@@ -144,4 +172,23 @@ test('コマンドは、下書きなら1、読めなければ2を返し、判定
   assert.match(run(path('../見本/まちの図書室')).stdout, /ルール 22個/)
   assert.equal(run('ない.tane').status, 2)
   assert.equal(run().status, 2)
+})
+
+test('コマンドは、入れ子のフォルダの .tane を下書きにし、NFD 名の アプリ.tane も読める', () => {
+  const path = (relative) => fileURLToPath(new URL(relative, import.meta.url))
+  const run = (...args) => spawnSync(process.execPath, [path('../bin/tane.js'), ...args], { encoding: 'utf8' })
+  const dir = mkdtempSync(join(tmpdir(), 'tane-test-'))
+  try {
+    writeFileSync(join(dir, 'アプリ.tane'.normalize('NFD')), good)
+    writeFileSync(join(dir, '精算.tane'), feature)
+    assert.equal(run(dir).status, 0)
+
+    mkdirSync(join(dir, 'sub'))
+    writeFileSync(join(dir, 'sub', '精算.tane'), feature)
+    const nested = run(dir)
+    assert.equal(nested.status, 1)
+    assert.match(nested.stdout, /入れ子のフォルダ/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

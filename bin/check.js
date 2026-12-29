@@ -1,8 +1,10 @@
+import { basename } from 'node:path'
 import { AstBuilder, GherkinClassicTokenMatcher, Parser } from '@cucumber/gherkin'
 import { IdGenerator } from '@cucumber/messages'
 
 const ITEMS = ['言葉', '外とのつながり', 'しないこと', '自由に決めてよいこと']
 const UNCONFIRMED = '@未確認'
+const KNOWN_TAGS = [UNCONFIRMED, '@人が見る']
 
 /**
  * 1つのアプリの遺伝子を調べ、機械でわかる問題を返す。
@@ -25,8 +27,9 @@ export function check(files) {
     ruleCounts: genes.map(({ file, rules }) => ({ file, count: rules.length })),
     complete: [
       ...collect([app], ({ feature, lines }) => checkApp(feature, lines)),
-      ...collect(features, ({ feature, lines }) => checkFeature(feature, lines)),
+      ...collect(features, ({ file, feature, lines }) => checkFeature(feature, lines, file)),
       ...collect(genes, (gene) => checkRules(gene, features.length > 0 && gene === app)),
+      ...collect(genes, ({ feature, rules }) => findTagTypos(feature, rules)),
     ],
     checkable: collect(genes, ({ rules }) => rules.flatMap(checkExamples)),
     consistent: [
@@ -112,13 +115,18 @@ function checkApp(feature, lines) {
   return problems
 }
 
-function checkFeature(feature, lines) {
+function checkFeature(feature, lines, file) {
   const { purpose, items } = readDescription(feature, lines)
+  const expected = basename(file, '.tane').normalize('NFC')
+  const nameMismatch =
+    expected === feature.name.trim().normalize('NFC')
+      ? []
+      : [{ line: feature.location.line, message: `機能の名前「${feature.name}」が、ファイル名「${expected}」と違う` }]
   const misplaced = [...items].map(([name, { line }]) => ({
     line,
     message: `「${name}」は、アプリ.tane にまとめて書く`,
   }))
-  return [...checkPurpose(feature, purpose), ...misplaced]
+  return [...nameMismatch, ...checkPurpose(feature, purpose), ...misplaced]
 }
 
 function findRepeatedWords(feature, lines) {
@@ -208,20 +216,39 @@ function stepTexts({ text, docString, dataTable }) {
   return [text, docString?.content ?? '', ...cells]
 }
 
-function findUnconfirmed(feature, rules) {
-  const tagged = (node, label) =>
-    node.tags
-      .filter((tag) => tag.name === UNCONFIRMED)
-      .map((tag) => ({ line: tag.location.line, message: `${label}「${node.name}」` }))
+function taggedNodes(feature, rules) {
   const scenarios = [feature, ...rules].flatMap(scenariosOf)
   return [
-    ...tagged(feature, '機能'),
-    ...rules.flatMap((rule) => tagged(rule, 'ルール')),
+    { node: feature, label: '機能' },
+    ...rules.map((node) => ({ node, label: 'ルール' })),
     ...scenarios.flatMap((scenario) => [
-      ...tagged(scenario, 'シナリオ'),
-      ...scenario.examples.flatMap((examples) => tagged(examples, '例')),
+      { node: scenario, label: 'シナリオ' },
+      ...scenario.examples.map((node) => ({ node, label: '例' })),
     ]),
-  ].sort((a, b) => a.line - b.line)
+  ]
+}
+
+function findTagTypos(feature, rules) {
+  return taggedNodes(feature, rules)
+    .flatMap(({ node }) => node.tags)
+    .flatMap((tag) => {
+      if (KNOWN_TAGS.includes(tag.name)) return []
+      const close = KNOWN_TAGS.find((known) => distance(tag.name, known) <= 1)
+      return close
+        ? [{ line: tag.location.line, message: `タグ「${tag.name}」は「${close}」の書き間違いかもしれない` }]
+        : []
+    })
+    .sort((a, b) => a.line - b.line)
+}
+
+function findUnconfirmed(feature, rules) {
+  return taggedNodes(feature, rules)
+    .flatMap(({ node, label }) =>
+      node.tags
+        .filter((tag) => tag.name === UNCONFIRMED)
+        .map((tag) => ({ line: tag.location.line, message: `${label}「${node.name}」` }))
+    )
+    .sort((a, b) => a.line - b.line)
 }
 
 function scenariosOf(node) {
