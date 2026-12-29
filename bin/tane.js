@@ -3,13 +3,14 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { check } from './check.js'
 
-const APP_FILE = 'アプリ.tane'
+const EXT = '.feature'
+const APP_FILE = `アプリ${EXT}`
 /** 1ファイルのルールがこれを超えたら、分けることをすすめる。 */
 const RULES_PER_FILE = 20
 
 const paths = process.argv.slice(2)
 if (paths.length === 0 || paths.some((path) => path.startsWith('-'))) {
-  console.error('使い方: tane アプリ名.tane または tane アプリ名のフォルダ')
+  console.error('使い方: tane アプリ名.feature または tane アプリ名のフォルダ')
   process.exit(2)
 }
 process.exitCode = Math.max(...paths.map(report))
@@ -76,10 +77,10 @@ function report(path) {
   return draft ? 1 : 0
 }
 
-/** 調べるファイルの並びと、入れ子のフォルダにあったファイル。フォルダなら アプリ.tane を先頭にする。 */
+/** 調べるファイルの並びと、入れ子のフォルダにあったファイル。フォルダなら アプリ.feature を先頭にする。 */
 function listFiles(path) {
   if (!statSync(path).isDirectory()) return { paths: [path], nested: [] }
-  const genes = readdirSync(path, { recursive: true }).filter((name) => name.endsWith('.tane'))
+  const genes = readdirSync(path, { recursive: true }).filter((name) => name.endsWith(EXT))
   const nested = genes
     .filter((name) => dirname(name) !== '.')
     .map((name) => join(path, name))
