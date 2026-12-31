@@ -14,11 +14,10 @@
 
 大きなアプリは、フォルダにして機能ごとのファイルに分けます。[まちの図書室](見本/まちの図書室)がその見本で、[アプリ.feature](見本/まちの図書室/アプリ.feature) に全体のことがあります。これも説明のために作ったものです。
 
-遺伝子として成り立っているかの決まりと使い方は、3つのスキルに分かれています。
+遺伝子として成り立っているかの決まりと使い方は、2つのスキルに分かれています。
 
-- **作る・直す（`/tane`）:** [.claude/skills/tane/SKILL.md](.claude/skills/tane/SKILL.md)
+- **遺伝子を作る・直す、遺伝子からアプリを作る（`/tane`）:** [.claude/skills/tane/SKILL.md](.claude/skills/tane/SKILL.md)
 - **まっさらな AI で確かめる（`/tane-review`）:** [.claude/skills/tane-review/SKILL.md](.claude/skills/tane-review/SKILL.md)
-- **遺伝子から育てる（`/tane-grow`）:** [.claude/skills/tane-grow/SKILL.md](.claude/skills/tane-grow/SKILL.md)
 
 ## チェックツール
 
