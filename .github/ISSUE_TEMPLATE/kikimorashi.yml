@@ -1,0 +1,30 @@
+name: 聞き漏らし
+description: アプリを育てて見つかった、対話で聞けていなかったことを tane に返す
+title: '聞き漏らし: '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        同じ種類の Issue がすでにあれば、新しく作らず、そこに書き足してください。
+        ここは公開の場所です。個人の話や、公開していないアプリの名前と中身は書かないでください。
+  - type: textarea
+    id: found
+    attributes:
+      label: 見つかったこと
+      description: 何が起きたか。遺伝子に何が書かれていなかったか。
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: どう聞いていれば気づけたか
+      description: どのアプリでも使える問いの形で書く。
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: 出たアプリの種類
+      description: 名前ではなく種類（例：買い物リスト）。
+    validations:
+      required: true
