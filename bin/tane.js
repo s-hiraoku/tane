@@ -2,6 +2,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { check } from './check.js'
+import { init } from './init.js'
 
 const EXT = '.feature'
 const APP_FILE = `アプリ${EXT}`
@@ -11,9 +12,22 @@ const RULES_PER_FILE = 20
 const paths = process.argv.slice(2)
 if (paths.length === 0 || paths.some((path) => path.startsWith('-'))) {
   console.error('使い方: tane アプリ名.feature または tane アプリ名のフォルダ')
+  console.error('        tane init（アプリのリポジトリに、tane の決まりを入れる）')
   process.exit(2)
 }
-process.exitCode = Math.max(...paths.map(report))
+process.exitCode = paths[0] === 'init' && paths.length === 1 ? setUp() : Math.max(...paths.map(report))
+
+/** 今いるフォルダに tane の決まりを入れ、終了コードを返す。 */
+function setUp() {
+  try {
+    const changed = init(process.cwd())
+    console.log(changed.length ? `tane の決まりを入れた: ${changed.join('、')}` : 'tane の決まりは、もう入っている')
+    return 0
+  } catch (error) {
+    console.error(`tane の決まりを入れられない: ${error.message}`)
+    return 2
+  }
+}
 
 /** 結果を表示し、終了コードを返す。0: 機械でわかる問題なし、1: 下書き、2: 読めない */
 function report(path) {
