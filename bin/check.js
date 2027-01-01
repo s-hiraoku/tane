@@ -1,7 +1,6 @@
 import { basename } from 'node:path'
 import { AstBuilder, GherkinClassicTokenMatcher, Parser } from '@cucumber/gherkin'
 import { IdGenerator } from '@cucumber/messages'
-import { checkQuestions } from './questions.js'
 
 const ITEMS = ['言葉', '外とのつながり', 'しないこと', '自由に決めてよいこと']
 const UNCONFIRMED = '@未確認'
@@ -31,14 +30,12 @@ export function check(files) {
       ...collect(features, ({ file, feature, lines }) => checkFeature(feature, lines, file)),
       ...collect(genes, (gene) => checkRules(gene, features.length > 0 && gene === app)),
       ...collect(genes, ({ feature, rules }) => findTagTypos(feature, rules)),
-      ...collect(genes, ({ rules }) => checkQuestions(rules).unknown),
     ],
     checkable: collect(genes, ({ rules }) => rules.flatMap(checkExamples)),
     consistent: [
       ...collect([app], ({ feature, lines }) => findRepeatedWords(feature, lines)),
       ...findRepeatedRules(genes),
     ],
-    unanswered: collect(genes, ({ rules }) => checkQuestions(rules).unanswered),
     unconfirmed: collect(genes, ({ feature, rules, lines }) => findUnconfirmed(feature, rules, lines)),
   }
 }

@@ -53,7 +53,7 @@ function report(path) {
     return 2
   }
 
-  const { ruleCounts, complete, checkable, consistent, unanswered, unconfirmed } = result
+  const { ruleCounts, complete, checkable, consistent, unconfirmed } = result
   const completeProblems = [
     ...complete,
     ...nested.map((file) => ({
@@ -86,13 +86,7 @@ function report(path) {
   )
   list(unconfirmed)
 
-  console.log(
-    `聞き漏らしやすい所: ${unanswered.length ? `まだ答えていない問いが${unanswered.length}個ある` : '答えていない問いはない。答えの中身は AI と人の確認が要る'}`
-  )
-  list(unanswered)
-
-  const draft =
-    [completeProblems, checkable, consistent, unanswered, unconfirmed].some((problems) => problems.length > 0)
+  const draft = completeProblems.length + checkable.length + consistent.length + unconfirmed.length > 0
   console.log(draft ? '結果: 下書き' : '結果: 機械でわかる問題はない。残りの確認が済むまでは、まだ下書き')
   return draft ? 1 : 0
 }
