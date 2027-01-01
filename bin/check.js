@@ -3,6 +3,12 @@ import { AstBuilder, GherkinClassicTokenMatcher, Parser } from '@cucumber/gherki
 import { IdGenerator } from '@cucumber/messages'
 
 const ITEMS = ['言葉', '外とのつながり', 'しないこと', '自由に決めてよいこと']
+/** どのアプリでも聞き漏らしやすい話。項目がなければ、この問いを出す。 */
+const QUESTIONS = {
+  使い続けたら: '毎日や毎週、何か月も使い続けた時に、何が面倒になるか。どうなってほしいか',
+  機器を替えたら: '使う機器を買い替えたりなくしたりした時に、中身はどうなるか。どう元に戻すか',
+}
+const REQUIRED = [...ITEMS, ...Object.keys(QUESTIONS)]
 const UNCONFIRMED = '@未確認'
 const KNOWN_TAGS = [UNCONFIRMED, '@人が見る']
 
@@ -80,7 +86,7 @@ function readDescription(feature, lines) {
   for (let line = feature.location.line + 1; line < descriptionEnd(feature, lines); line++) {
     const text = lines[line - 1].trim()
     if (!text || text.startsWith('#')) continue
-    const item = ITEMS.find((name) => new RegExp(`^${name}\\s*([:：]|$)`).test(text))
+    const item = REQUIRED.find((name) => new RegExp(`^${name}\\s*([:：]|$)`).test(text))
     if (!item) {
       current.push({ line, text })
       continue
@@ -101,12 +107,14 @@ function checkPurpose(feature, purpose) {
 function checkApp(feature, lines) {
   const { purpose, items } = readDescription(feature, lines)
   const problems = checkPurpose(feature, purpose)
-  for (const name of ITEMS) {
+  for (const name of REQUIRED) {
     const item = items.get(name)
     if (!item) {
       problems.push({
         line: feature.location.line,
-        message: `「${name}」がない。なければ「${name}: なし」と書く`,
+        message: QUESTIONS[name]
+          ? `「${name}」がない。問い: ${QUESTIONS[name]}。自分で考えた答えはルールと例にし、ここには1行でまとめる。関係なければ「${name}: なし」と理由を書く`
+          : `「${name}」がない。なければ「${name}: なし」と書く`,
       })
     } else if (item.content.length === 0) {
       problems.push({ line: item.line, message: `「${name}」の中身がない。なければ「なし」と書く` })
