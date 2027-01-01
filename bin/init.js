@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 const START = '<!-- tane:start -->'
 const END = '<!-- tane:end -->'
@@ -30,15 +30,21 @@ export function init(dir) {
   const before = existsSync(agents) ? readFileSync(agents, 'utf8') : ''
   write('AGENTS.md', before, withSection(before))
 
-  // Claude Code は、CLAUDE.md があると AGENTS.md を読まないので、読み込む行を足す。
-  for (const name of ['CLAUDE.md', join('.claude', 'CLAUDE.md')]) {
-    const claude = join(dir, name)
-    if (!existsSync(claude) || realpathSync(claude) === realpathSync(agents)) continue
-    const text = readFileSync(claude, 'utf8')
-    if (/@\S*AGENTS\.md/.test(text)) continue
+  // Claude Code は、CLAUDE.md や CLAUDE.local.md があると AGENTS.md を読まないので、どれか1つから読み込む。
+  const existing = ['CLAUDE.md', join('.claude', 'CLAUDE.md')].filter((name) => existsSync(join(dir, name)))
+  const name = existing[0] ?? (existsSync(join(dir, 'CLAUDE.local.md')) ? 'CLAUDE.md' : undefined)
+  if (name && !existing.some((file) => reads(join(dir, file), agents))) {
+    const text = existing.length ? readFileSync(join(dir, name), 'utf8') : ''
     write(name, text, append(text, name === 'CLAUDE.md' ? '@AGENTS.md' : '@../AGENTS.md'))
   }
   return changed
+}
+
+/** file が target そのものへのリンクか、target を読み込んでいるか。コードの中の @ は読み込みではない。 */
+function reads(file, target) {
+  if (realpathSync(file) === realpathSync(target)) return true
+  const text = readFileSync(file, 'utf8').replace(/```[\s\S]*?```|`[^`\n]*`/g, '')
+  return [...text.matchAll(/(?:^|\s)@(\S+)/g)].some(([, path]) => resolve(dirname(file), path) === resolve(target))
 }
 
 function withSection(text) {

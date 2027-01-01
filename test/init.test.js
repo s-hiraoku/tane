@@ -70,3 +70,22 @@ test('CLAUDE.md が AGENTS.md へのリンクなら、読み込む行を足さ�
     assert.doesNotMatch(read('AGENTS.md'), /^@AGENTS\.md$/m)
   })
 })
+
+test('別の AGENTS.md や、コードの中の @AGENTS.md は、読み込みと数えない', () => {
+  for (const text of ['@docs/AGENTS.md\n', '`@AGENTS.md` と書く\n', '```\n@AGENTS.md\n```\n']) {
+    inRepo(({ init, read, write }) => {
+      write('CLAUDE.md', text)
+      init()
+      assert.equal(read('CLAUDE.md'), `${text}\n@AGENTS.md\n`)
+    })
+  }
+})
+
+test('CLAUDE.local.md だけがある時は、読み込むための CLAUDE.md を作る', () => {
+  inRepo(({ init, read, write }) => {
+    write('CLAUDE.local.md', '自分用\n')
+    init()
+    assert.equal(read('CLAUDE.md'), '@AGENTS.md\n')
+    assert.equal(read('CLAUDE.local.md'), '自分用\n')
+  })
+})
