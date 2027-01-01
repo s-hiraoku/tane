@@ -72,7 +72,7 @@ test('CLAUDE.md が AGENTS.md へのリンクなら、読み込む行を足さ�
 })
 
 test('別の AGENTS.md や、コードの中の @AGENTS.md は、読み込みと数えない', () => {
-  for (const text of ['@docs/AGENTS.md\n', '`@AGENTS.md` と書く\n', '```\n@AGENTS.md\n```\n']) {
+  for (const text of ['@docs/AGENTS.md\n', '`@AGENTS.md` と書く\n', '```\n@AGENTS.md\n```\n', '~~~\n@AGENTS.md\n~~~\n']) {
     inRepo(({ init, read, write }) => {
       write('CLAUDE.md', text)
       init()
@@ -87,5 +87,14 @@ test('CLAUDE.local.md だけがある時は、読み込むための CLAUDE.md �
     init()
     assert.equal(read('CLAUDE.md'), '@AGENTS.md\n')
     assert.equal(read('CLAUDE.local.md'), '自分用\n')
+  })
+})
+
+test('文の中で印を説明しているだけなら、その文を残して後ろに足す', () => {
+  inRepo(({ init, read, write }) => {
+    const text = '`<!-- tane:start -->` から `<!-- tane:end -->` までは自動で書く。\n'
+    write('AGENTS.md', text)
+    init()
+    assert.ok(read('AGENTS.md').startsWith(`${text}\n<!-- tane:start -->\n`))
   })
 })

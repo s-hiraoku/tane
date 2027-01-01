@@ -1,6 +1,7 @@
 name: 聞き漏らし
 description: アプリを育てて見つかった、対話で聞けていなかったことを tane に返す
 title: '聞き漏らし: '
+labels: [聞き漏らし]
 body:
   - type: markdown
     attributes:
