@@ -1,14 +1,21 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const cli = fileURLToPath(new URL('../bin/tane.js', import.meta.url))
+const cli = fileURLToPath(new URL('../bin/tane.ts', import.meta.url))
 
-function inRepo(run) {
+type Repo = {
+  dir: string
+  init: () => SpawnSyncReturns<string>
+  read: (name: string) => string
+  write: (name: string, text: string) => void
+}
+
+function inRepo(run: (repo: Repo) => void) {
   const dir = mkdtempSync(join(tmpdir(), 'tane-init-'))
   try {
     run({
@@ -36,7 +43,7 @@ test('前からある内容を残し、2回動かしても増えない', () => {
     write('CLAUDE.md', '# Claude の決まり\n')
     init()
     const first = [read('AGENTS.md'), read('CLAUDE.md')]
-    assert.ok(first[0].startsWith('# 前からの決まり\n\n<!-- tane:start -->'))
+    assert.ok(first[0]!.startsWith('# 前からの決まり\n\n<!-- tane:start -->'))
     assert.equal(first[1], '# Claude の決まり\n\n@AGENTS.md\n')
     assert.match(init().stdout, /もう入っている/)
     assert.deepEqual([read('AGENTS.md'), read('CLAUDE.md')], first)

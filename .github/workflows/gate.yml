@@ -65,7 +65,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
         working-directory: main
-      - run: node main/gate/gate.js pr out
+      - run: node main/gate/gate.ts pr out
         env:
           GH_TOKEN: ''
           PR_BODY: ${{ needs.start.outputs.body }}

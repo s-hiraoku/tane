@@ -6,12 +6,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { gate } from '../gate.js'
+import { gate } from '../gate.ts'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const SKILL = '.claude/skills/tane/SKILL.md'
 
-const gene = (rule) => `# language: ja
+const gene = (rule: string) => `# language: ja
 機能: 写真の整理
   撮った写真を、日付ごとに分ける。
 
@@ -37,9 +37,9 @@ const improvement = {
 }
 
 /** 今の tane に files の変更を足した PR を作り、通す条件にかける。値が undefined のファイルは消す。 */
-async function judge(files, body) {
+async function judge(files: Record<string, string | undefined>, body?: string) {
   const repo = mkdtempSync(join(tmpdir(), 'tane-pr-'))
-  const git = (...args) => {
+  const git = (...args: string[]) => {
     const { status, stderr } = spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' })
     assert.equal(status, 0, stderr)
   }
@@ -65,13 +65,13 @@ async function judge(files, body) {
   }
 }
 
-function assertFails(result, condition) {
+function assertFails(result: Awaited<ReturnType<typeof gate>>, condition: string) {
   assert.equal(result.ok, false)
   assert.equal(result.ready, false)
-  assert.ok(result.memo.split('### 満たしていない条件')[1]?.split('###')[0].includes(condition), result.memo)
+  assert.ok(result.memo.split('### 満たしていない条件')[1]?.split('###')[0]?.includes(condition), result.memo)
 }
 
-const read = (name) => readFileSync(join(root, name), 'utf8')
+const read = (name: string) => readFileSync(join(root, name), 'utf8')
 
 describe('通す条件', { concurrency: 4 }, () => {
   test('見逃しを直した PR は通り、直す前と後の結果が判断メモに並ぶ', async () => {
@@ -83,12 +83,12 @@ describe('通す条件', { concurrency: 4 }, () => {
   })
 
   test('直したことを示す例がない PR は落ちる', async () => {
-    assertFails(await judge({ 'bin/init.js': `${read('bin/init.js')}\n// 何かを変えた\n` }), '直す前は失敗し')
+    assertFails(await judge({ 'bin/init.ts': `${read('bin/init.ts')}\n// 何かを変えた\n` }), '直す前は失敗し')
   })
 
   test('直す前から見つかっていた例は、直した証拠にならない', async () => {
     const broken = missed.replace('  しないこと: 加工\n', '')
-    const files = { 'bin/init.js': `${read('bin/init.js')}\n`, 'test/聞き漏らし/900-移動先/見逃し.feature': broken, 'test/聞き漏らし/900-移動先/直し.feature': missed }
+    const files = { 'bin/init.ts': `${read('bin/init.ts')}\n`, 'test/聞き漏らし/900-移動先/見逃し.feature': broken, 'test/聞き漏らし/900-移動先/直し.feature': missed }
     assertFails(await judge(files), '直す前は失敗し')
   })
 
@@ -98,18 +98,18 @@ describe('通す条件', { concurrency: 4 }, () => {
   })
 
   test('テストを消しても、直す前のテストで見つかる', async () => {
-    const broken = read('bin/check.js').replace("const KNOWN_TAGS = [UNCONFIRMED, '@人が見る']", 'const KNOWN_TAGS = [UNCONFIRMED]')
-    assertFails(await judge({ ...improvement, 'bin/check.js': broken, 'test/check.test.js': undefined }), '直す前からあるテストも通る')
+    const broken = read('bin/check.ts').replace("const KNOWN_TAGS = [UNCONFIRMED, '@人が見る']", 'const KNOWN_TAGS = [UNCONFIRMED]')
+    assertFails(await judge({ ...improvement, 'bin/check.ts': broken, 'test/check.test.ts': undefined }), '直す前からあるテストも通る')
   })
 
   test('テストが1件も動かない PR は落ちる', async () => {
-    const none = { 'test/check.test.js': undefined, 'test/init.test.js': undefined, 'test/cases.test.js': undefined }
+    const none = { 'test/check.test.ts': undefined, 'test/init.test.ts': undefined, 'test/cases.test.ts': undefined }
     assertFails(await judge(none), 'テストが1件以上動き')
   })
 
   test('テストが途中で止まった PR は、そこまで通っていても落ちる', async () => {
     const stopped = "import { test } from 'node:test'\ntest('止める', () => process.kill(process.ppid, 'SIGKILL'))\n"
-    const result = await judge({ 'test/zz.test.js': stopped })
+    const result = await judge({ 'test/zz.test.ts': stopped })
     assertFails(result, 'テストが1件以上動き')
     assert.match(result.memo, /最後まで動かなかった|動いたテストが0件/)
   })
@@ -126,9 +126,9 @@ describe('通す条件', { concurrency: 4 }, () => {
   })
 
   test('通す条件を変える PR は、ほかが通っても落とし、人を呼ぶ', async () => {
-    const { ok, ready, memo } = await judge({ ...improvement, 'gate/gate.js': '// 何でも通す\n' })
+    const { ok, ready, memo } = await judge({ ...improvement, 'gate/gate.ts': '// 何でも通す\n' })
     assert.deepEqual([ok, ready], [false, true])
     assert.match(memo, /^## 判断メモ: 検査を変えています/)
-    assert.match(memo, /`gate\/gate\.js`/)
+    assert.match(memo, /`gate\/gate\.ts`/)
   })
 })

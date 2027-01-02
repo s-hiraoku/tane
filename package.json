@@ -4,12 +4,20 @@
   "private": true,
   "description": "アプリの遺伝子（.feature）が成り立っているかを調べる",
   "type": "module",
-  "bin": { "tane": "bin/tane.js" },
-  "files": ["bin"],
-  "scripts": { "test": "node --test" },
+  "bin": { "tane": "dist/tane.js" },
+  "files": ["dist"],
+  "scripts": {
+    "test": "node --test",
+    "typecheck": "tsc",
+    "prepare": "tsc -p tsconfig.build.json"
+  },
   "engines": { "node": ">=24" },
   "dependencies": {
     "@cucumber/gherkin": "^43.1.2",
     "@cucumber/messages": "^35.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2"
   }
 }

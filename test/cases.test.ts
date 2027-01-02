@@ -7,14 +7,15 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import type { Question } from '../bin/check.ts'
 
-const path = (relative) => fileURLToPath(new URL(relative, import.meta.url))
+const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url))
 const root = path('./聞き漏らし')
 const cases = existsSync(root) ? readdirSync(root) : []
-const run = (file) => spawnSync(process.execPath, [path('../bin/tane.js'), file], { encoding: 'utf8' })
+const run = (file: string) => spawnSync(process.execPath, [path('../bin/tane.ts'), file], { encoding: 'utf8' })
 
 for (const name of cases) {
-  const file = (kind) => join(root, name, `${kind}.feature`)
+  const file = (kind: string) => join(root, name, `${kind}.feature`)
   if (existsSync(file('誤った指摘'))) {
     test(`${name}: 正しい遺伝子に、問題があると言わない`, () => {
       const { status, stdout } = run(file('誤った指摘'))
@@ -30,7 +31,7 @@ for (const name of cases) {
 }
 
 test('問いの表は、形がそろい、どの問いにも元の Issue の例がある', () => {
-  const questions = JSON.parse(readFileSync(path('../bin/questions.json'), 'utf8'))
+  const questions: Question[] = JSON.parse(readFileSync(path('../bin/questions.json'), 'utf8'))
   assert.equal(new Set(questions.map(({ id }) => id)).size, questions.length)
   for (const { id, words, ask, issue } of questions) {
     assert.match(id, /^[^\s@]+$/)

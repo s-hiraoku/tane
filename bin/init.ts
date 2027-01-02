@@ -19,9 +19,9 @@ const SECTION = `${START}
 ${END}`
 
 /** AGENTS.md に決まりを書く。すでにあれば、その部分だけ新しくする。変えたファイル名を返す。 */
-export function init(dir) {
-  const changed = []
-  const write = (name, before, after) => {
+export function init(dir: string) {
+  const changed: string[] = []
+  const write = (name: string, before: string, after: string) => {
     if (before === after) return
     writeFileSync(join(dir, name), after)
     changed.push(name)
@@ -41,13 +41,13 @@ export function init(dir) {
 }
 
 /** file が target そのものへのリンクか、target を読み込んでいるか。コードの中の @ は読み込みではない。 */
-function reads(file, target) {
+function reads(file: string, target: string) {
   if (realpathSync(file) === realpathSync(target)) return true
   const text = readFileSync(file, 'utf8').replace(/(```|~~~)[\s\S]*?\1|`[^`\n]*`/g, '')
-  return [...text.matchAll(/(?:^|\s)@(\S+)/g)].some(([, path]) => resolve(dirname(file), path) === resolve(target))
+  return [...text.matchAll(/(?:^|\s)@(\S+)/g)].some(([, path]) => resolve(dirname(file), path!) === resolve(target))
 }
 
-function withSection(text) {
+function withSection(text: string) {
   const start = lineAt(text, START)
   const end = lineAt(text, END)
   if (start === -1 && end === -1) return append(text, SECTION)
@@ -56,10 +56,10 @@ function withSection(text) {
 }
 
 /** 印だけの行の位置。文の中で印を説明している所は数えない。 */
-function lineAt(text, mark) {
+function lineAt(text: string, mark: string) {
   return text.search(new RegExp(`^${mark}[ \\t]*\\r?$`, 'm'))
 }
 
-function append(text, addition) {
+function append(text: string, addition: string) {
   return `${text.trim() ? `${text.trimEnd()}\n\n` : ''}${addition}\n`
 }
