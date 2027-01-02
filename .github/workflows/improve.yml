@@ -5,8 +5,10 @@ name: improve
 on:
   issues:
     types: [opened, labeled]
-  # 前の直しがマージされたら、次の1件へ進む。
-  push:
+  # 前の直しがマージされ、main のテストが通ったら、次の1件へ進む。claude-code-action は push では動かない。
+  workflow_run:
+    workflows: [test]
+    types: [completed]
     branches: [main]
   schedule:
     # 枠切れなどで残った Issue を、毎日 6:17（日本時間）に拾う。
@@ -28,6 +30,7 @@ concurrency:
 
 jobs:
   pick:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -40,7 +43,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ASKED: ${{ inputs.issue }}
+          READY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
         run: |
+          if [ "$READY" != true ]; then
+            echo '::error::秘密の値 CLAUDE_CODE_OAUTH_TOKEN が登録されていないので、直せない'
+            exit 1
+          fi
           prs=$(gh pr list --state all --limit 500 --json headRefName,state,isCrossRepository --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("improve/")))]')
           if [ "$(jq 'any(.[]; .state == "OPEN")' <<< "$prs")" = true ]; then
             echo '前の直しの PR が開いているので、終わるまで待つ' >> "$GITHUB_STEP_SUMMARY"
