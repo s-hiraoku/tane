@@ -9,6 +9,7 @@
   "scripts": {
     "test": "node --test",
     "typecheck": "tsc",
+    "gate": "PR_BODY=\"$(cat pr.md)\" node gate/gate.ts . \"${RUNNER_TEMP:-/tmp}/gate\"",
     "prepare": "tsc -p tsconfig.build.json"
   },
   "engines": { "node": ">=24" },
