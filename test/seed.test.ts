@@ -96,7 +96,9 @@ test('ルールと説明文に残った値を、人に見せる', () => {
 })
 
 test('別のアプリで使われなかったルールを、汎用ではない候補にする', () => {
-  const trial = startFrom('予約', seed)
+  const copied = startFrom('予約', seed)
+  assert.match(compareTrial(seed, copied).problems.join(), /いつまで取り消せるか/)
+  const trial = copied.replace('  - いつまで取り消せるか\n', '').replace('対話で決めること', '対話で決めること: なし')
   assert.deepEqual(compareTrial(seed, trial), { problems: [], dropped: [] })
   assert.deepEqual(compareTrial(seed, trial.replace('空いている枠が、すぐわかる', '空いた席が見える')).dropped, ['空いている枠が、すぐわかる'])
   assert.equal(compareTrial(seed, '').problems.length, 1)

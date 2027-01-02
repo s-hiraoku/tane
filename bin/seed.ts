@@ -59,7 +59,7 @@ export function seedNotices(source: string) {
 /** 種から試しに作った別のアプリの遺伝子を調べる。使われなかったルールは、汎用ではない候補。 */
 export function compareTrial(seed: string, trial: string) {
   const result = check([{ file: '試し.feature', source: trial }])
-  const found = result.unreadable ?? [...result.complete, ...result.checkable, ...result.consistent]
+  const found = result.unreadable ?? [...result.complete, ...result.checkable, ...result.consistent, ...result.unanswered]
   const used = outline(trial).rules
   return { problems: found.map(({ message }) => message), dropped: outline(seed).rules.filter((name) => !used.includes(name)) }
 }
