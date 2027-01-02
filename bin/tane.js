@@ -53,7 +53,7 @@ function report(path) {
     return 2
   }
 
-  const { ruleCounts, complete, checkable, consistent, unconfirmed } = result
+  const { ruleCounts, complete, checkable, consistent, unanswered, unconfirmed } = result
   const completeProblems = [
     ...complete,
     ...nested.map((file) => ({
@@ -80,13 +80,17 @@ function report(path) {
     `3. 食い違わない: ${consistent.length ? 'いいえ' : '同じ言葉やルールの重なりはない。中身の食い違いは AI の確認が要る'}`
   )
   list(consistent)
-  console.log('4. これだけで作れる: 機械ではわからない。対話に加わっていない AI か人の確認が要る')
+  console.log(
+    `4. これだけで作れる: ${unanswered.length ? `いいえ。答えのない問いが${unanswered.length}個ある` : '機械ではわからない。対話に加わっていない AI か人の確認が要る'}`
+  )
+  list(unanswered)
   console.log(
     `5. 人が合っていると言った: ${unconfirmed.length ? `いいえ。@未確認 が${unconfirmed.length}個残っている` : '@未確認 は残っていない'}`
   )
   list(unconfirmed)
 
-  const draft = completeProblems.length + checkable.length + consistent.length + unconfirmed.length > 0
+  const problems = [completeProblems, checkable, consistent, unanswered, unconfirmed]
+  const draft = problems.some((found) => found.length > 0)
   console.log(draft ? '結果: 下書き' : '結果: 機械でわかる問題はない。残りの確認が済むまでは、まだ下書き')
   return draft ? 1 : 0
 }

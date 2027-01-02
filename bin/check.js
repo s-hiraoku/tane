@@ -1,17 +1,25 @@
+import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { AstBuilder, GherkinClassicTokenMatcher, Parser } from '@cucumber/gherkin'
 import { IdGenerator } from '@cucumber/messages'
 
 const ITEMS = ['言葉', '外とのつながり', 'しないこと', '自由に決めてよいこと']
 const UNCONFIRMED = '@未確認'
+const TAGS_AT_END = /(?:\s*@[^\s@]+)+$/
 const KNOWN_TAGS = [UNCONFIRMED, '@人が見る']
+/** 出てきても、問いのきっかけにしない項目。 */
+const NOT_ASKED = ['しないこと', '自由に決めてよいこと']
+const answerTag = (question) => `@問い:${question.id}`
+
+/** 問いの表。遺伝子に words のどれかが出たら ask を聞く。issue は、その問いの元になった tane の Issue。 */
+export const QUESTIONS = JSON.parse(readFileSync(new URL('./questions.json', import.meta.url), 'utf8'))
 
 /**
  * 1つのアプリの遺伝子を調べ、機械でわかる問題を返す。
  * files は { file, source } の並びで、先頭がアプリ全体のこと、残りは機能ごとのファイル。
  * unreadable があれば Gherkin として読めておらず、ほかの項目は調べていない。
  */
-export function check(files) {
+export function check(files, questions = QUESTIONS) {
   const parsed = files.map(({ file, source }) => ({ file, source, ...parse(source) }))
   const unreadable = collect(parsed, ({ errors }) => errors)
   if (unreadable.length > 0) return { unreadable }
@@ -29,13 +37,14 @@ export function check(files) {
       ...collect([app], ({ feature, lines }) => checkApp(feature, lines)),
       ...collect(features, ({ file, feature, lines }) => checkFeature(feature, lines, file)),
       ...collect(genes, (gene) => checkRules(gene, features.length > 0 && gene === app)),
-      ...collect(genes, ({ feature, rules }) => findTagTypos(feature, rules)),
+      ...collect(genes, ({ feature, rules }) => findTagTypos(feature, rules, questions)),
     ],
     checkable: collect(genes, ({ rules }) => rules.flatMap(checkExamples)),
     consistent: [
       ...collect([app], ({ feature, lines }) => findRepeatedWords(feature, lines)),
       ...findRepeatedRules(genes),
     ],
+    unanswered: findUnanswered(genes, questions),
     unconfirmed: collect(genes, ({ feature, rules, lines }) => findUnconfirmed(feature, rules, lines)),
   }
 }
@@ -228,12 +237,44 @@ function taggedNodes(feature, rules) {
   ]
 }
 
-function findTagTypos(feature, rules) {
+/** 言葉が出ているのに、答えの印「@問い:…」がどこにもない問い。言葉が最初に出た行を示す。 */
+function findUnanswered(genes, questions) {
+  const tags = new Set(
+    genes.flatMap(({ feature, rules, lines }) => [
+      ...taggedNodes(feature, rules).flatMap(({ node }) => node.tags.map((tag) => tag.name)),
+      ...descriptionLines(feature, lines).flatMap(({ text }) => tagsAtEnd(text)),
+    ])
+  )
+  const texts = collect(genes, ({ feature, lines }) => askedLines(feature, lines))
+  return questions.flatMap((question) => {
+    if (tags.has(answerTag(question))) return []
+    for (const { file, line, text } of texts) {
+      const word = question.words.find((word) => text.includes(word))
+      if (word) return [{ file, line, message: `「${word}」がある。${question.ask}（答えの印: ${answerTag(question)}）` }]
+    }
+    return []
+  })
+}
+
+/** 問いのきっかけを探す行。コメントとタグの行、NOT_ASKED の項目は除く。 */
+function askedLines(feature, lines) {
+  const { purpose, items } = readDescription(feature, lines)
+  const described = [...items].flatMap(([name, { content }]) => (NOT_ASKED.includes(name) ? [] : content))
+  const end = descriptionEnd(feature, lines)
+  const rules = lines
+    .slice(end - 1)
+    .map((text, index) => ({ line: end + index, text: text.trim() }))
+    .filter(({ text }) => !/^[#@]/.test(text))
+  return [{ line: feature.location.line, text: feature.name }, ...purpose, ...described, ...rules]
+}
+
+function findTagTypos(feature, rules, questions) {
+  const knownTags = [...KNOWN_TAGS, ...questions.map(answerTag)]
   return taggedNodes(feature, rules)
     .flatMap(({ node }) => node.tags)
     .flatMap((tag) => {
-      if (KNOWN_TAGS.includes(tag.name)) return []
-      const close = KNOWN_TAGS.find((known) => distance(tag.name, known) <= 1)
+      if (knownTags.includes(tag.name)) return []
+      const close = knownTags.find((known) => distance(tag.name, known) <= 1)
       return close
         ? [{ line: tag.location.line, message: `タグ「${tag.name}」は「${close}」の書き間違いかもしれない` }]
         : []
@@ -248,13 +289,23 @@ function findUnconfirmed(feature, rules, lines) {
       .map((tag) => ({ line: tag.location.line, message: `${label}「${node.name}」` }))
   )
   // タグはルールと例にしか付けられないので、目的や「しないこと」では行の終わりの印を数える。
+  const described = descriptionLines(feature, lines)
+    .filter(({ text }) => tagsAtEnd(text).includes(UNCONFIRMED))
+    .map(({ line, text }) => ({ line, message: `「${text.replace(TAGS_AT_END, '')}」` }))
+  return [...tagged, ...described].sort((a, b) => a.line - b.line)
+}
+
+/** 機能の説明文の行。コメントは除く。 */
+function descriptionLines(feature, lines) {
   const start = feature.location.line
-  const described = lines
+  return lines
     .slice(start, descriptionEnd(feature, lines) - 1)
     .map((text, index) => ({ line: start + index + 1, text: text.trim() }))
-    .filter(({ text }) => !text.startsWith('#') && text.endsWith(UNCONFIRMED))
-    .map(({ line, text }) => ({ line, message: `「${text.slice(0, -UNCONFIRMED.length).trim()}」` }))
-  return [...tagged, ...described].sort((a, b) => a.line - b.line)
+    .filter(({ text }) => !text.startsWith('#'))
+}
+
+function tagsAtEnd(text) {
+  return text.match(TAGS_AT_END)?.[0].match(/@[^\s@]+/g) ?? []
 }
 
 function scenariosOf(node) {
