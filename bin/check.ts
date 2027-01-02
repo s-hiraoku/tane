@@ -2,10 +2,10 @@ import { basename } from 'node:path'
 import { AstBuilder, Errors, GherkinClassicTokenMatcher, Parser } from '@cucumber/gherkin'
 import { IdGenerator } from '@cucumber/messages'
 import type { Feature, Rule, Scenario, Step, Tag } from '@cucumber/messages'
-import questionTable from './questions.json' with { type: 'json' }
+import { COMMON, readKinds } from './kinds.ts'
+import type { Question } from './kinds.ts'
 
 export type Source = { file: string; source: string }
-export type Question = { id: string; words: string[]; ask: string; issue: number }
 export type Problem = { line: number; message: string }
 export type Located = Problem & { file: string }
 export type Findings = { ruleCounts: { file: string; count: number }[] } & Record<
@@ -17,15 +17,16 @@ type Parsed = { feature?: Feature; errors: Problem[] }
 type Line = { line: number; text: string }
 
 const ITEMS = ['言葉', '外とのつながり', 'しないこと', '自由に決めてよいこと']
+const KIND = 'アプリの種類'
 const UNCONFIRMED = '@未確認'
 const TAGS_AT_END = /(?:\s*@[^\s@]+)+$/
 const KNOWN_TAGS = [UNCONFIRMED, '@人が見る']
 /** 出てきても、問いのきっかけにしない項目。 */
-const NOT_ASKED = ['しないこと', '自由に決めてよいこと']
+const NOT_ASKED = [KIND, 'しないこと', '自由に決めてよいこと']
 const answerTag = (question: Question) => `@問い:${question.id}`
 
-/** 問いの表。遺伝子に words のどれかが出たら ask を聞く。issue は、その問いの元になった tane の Issue。 */
-export const QUESTIONS: Question[] = questionTable
+/** 問いの表。kind が共通か、遺伝子に書いた種類と同じ問いだけを使う。遺伝子に words のどれかが出たら ask を聞く。issue は、その問いの元になった tane の Issue。 */
+export const QUESTIONS = [...readKinds().values()].flat()
 
 /**
  * 1つのアプリの遺伝子を調べ、機械でわかる問題を返す。
@@ -45,6 +46,7 @@ export function check(files: Source[], questions = QUESTIONS): (Findings & { unr
   }))
   const app = genes[0]!
   const features = genes.slice(1)
+  const kinds = kindsIn(app.feature, app.lines)
   return {
     ruleCounts: genes.map(({ file, rules }) => ({ file, count: rules.length })),
     complete: [
@@ -58,9 +60,21 @@ export function check(files: Source[], questions = QUESTIONS): (Findings & { unr
       ...collect([app], ({ feature, lines }) => findRepeatedWords(feature, lines)),
       ...findRepeatedRules(genes),
     ],
-    unanswered: findUnanswered(genes, questions),
+    unanswered: findUnanswered(genes, questions.filter(({ kind }) => kind === COMMON || kinds.includes(kind))),
     unconfirmed: collect(genes, ({ feature, rules, lines }) => findUnconfirmed(feature, rules, lines)),
   }
+}
+
+/** 遺伝子に書いたアプリの種類。読めない時と、書いていない時は空。 */
+export function appKinds(files: Source[]) {
+  const source = files[0]?.source ?? ''
+  const { feature } = parse(source)
+  return feature ? kindsIn(feature, source.split(/\r?\n/)) : []
+}
+
+function kindsIn(feature: Feature, lines: string[]) {
+  const content = readDescription(feature, lines).items.get(KIND)?.content ?? []
+  return content.flatMap(({ text }) => text.replace(TAGS_AT_END, '').split(/[、,]/)).map((kind) => kind.replace(/^[-*]\s*/, '').trim()).filter((kind) => kind && kind !== 'なし')
 }
 
 function collect<G extends { file: string }, P extends { line: number }>(genes: G[], find: (gene: G) => P[]) {
@@ -103,7 +117,7 @@ function readDescription(feature: Feature, lines: string[]) {
   for (let line = feature.location.line + 1; line < descriptionEnd(feature, lines); line++) {
     const text = lines[line - 1]!.trim()
     if (!text || text.startsWith('#')) continue
-    const item = ITEMS.find((name) => new RegExp(`^${name}\\s*([:：]|$)`).test(text))
+    const item = [KIND, ...ITEMS].find((name) => new RegExp(`^${name}\\s*([:：]|$)`).test(text))
     if (!item) {
       current.push({ line, text })
       continue

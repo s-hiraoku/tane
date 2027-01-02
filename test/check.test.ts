@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { check as checkFiles, type Findings, type Question, type Source } from '../bin/check.ts'
+import { appKinds, check as checkFiles, type Findings, type Source } from '../bin/check.ts'
+import type { Question } from '../bin/kinds.ts'
 
 // スキルに載せている書き方の見本を、そのまま正しい例として使う。
 const skill = readFileSync(new URL('../.claude/skills/tane/SKILL.md', import.meta.url), 'utf8')
@@ -214,7 +215,7 @@ test('コマンドは、入れ子のフォルダの .feature を下書きにし�
   }
 })
 
-const questions = [{ id: '戻せるか', words: ['支払い', '払う'], ask: '取り消せるか。', issue: 1 }]
+const questions = [{ id: '戻せるか', kind: '共通', words: ['支払い', '払う'], ask: '取り消せるか。', issue: 1 }]
 const ask = (source: string) => findings([{ file: 'a.feature', source }], questions)
 
 test('言葉が出ているのに答えのない問いを、言葉が最初に出た行で示す', () => {
@@ -249,4 +250,16 @@ test('別のファイルの言葉と答えも、1つのアプリとして見る'
   const both = (source: string) => findings([{ file: 'アプリ.feature', source: app }, { file: '精算.feature', source }], questions).unanswered
   assert.deepEqual(both(paid).map(({ file, line }) => [file, line]), [['精算.feature', lineOf(paid, '払う')]])
   assert.deepEqual(both(paid.replace('  ルール:', '  @問い:戻せるか\n  ルール:')), [])
+})
+
+test('種類ごとの問いは、遺伝子に書いた種類と合う時だけ聞く', () => {
+  const booking = [{ ...questions[0]!, kind: '予約' }]
+  const askKind = (source: string) => findings([{ file: 'a.feature', source }], booking)
+  const withKind = (kind: string) => edit('  言葉\n', `  アプリの種類: ${kind}\n\n  言葉\n`)
+  assert.deepEqual(askKind(good).unanswered, [])
+  assert.deepEqual(askKind(withKind('ゲーム')).unanswered, [])
+  for (const kind of ['予約', 'ゲーム、予約', '予約 @未確認']) assert.equal(askKind(withKind(kind)).unanswered.length, 1, kind)
+  assert.deepEqual(askKind(withKind('予約')).complete, [])
+  assert.equal(ask(withKind('ゲーム')).unanswered.length, 1)
+  assert.deepEqual(appKinds([{ file: 'a.feature', source: withKind('ゲーム、予約') }]), ['ゲーム', '予約'])
 })
