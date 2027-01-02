@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { check } from './check.ts'
+import { appKinds, check } from './check.ts'
 import type { Located } from './check.ts'
 import { init } from './init.ts'
+import { COMMON, readKinds } from './kinds.ts'
 
 const EXT = '.feature'
 const APP_FILE = `アプリ${EXT}`
@@ -66,6 +67,7 @@ function report(path: string) {
   ]
   const total = ruleCounts.reduce((sum, { count }) => sum + count, 0)
   console.log(`${path}: ルール ${total}個`)
+  console.log(`アプリの種類: ${describeKinds(appKinds(files))}`)
   for (const { file, count } of ruleCounts) {
     if (files.length > 1) console.log(`   ${file}: ${count}個`)
     if (count > RULES_PER_FILE) {
@@ -95,6 +97,15 @@ function report(path: string) {
   const draft = problems.some((found) => found.length > 0)
   console.log(draft ? '結果: 下書き' : '結果: 機械でわかる問題はない。残りの確認が済むまでは、まだ下書き')
   return draft ? 1 : 0
+}
+
+/** 種類が書かれていない時や、その種類の問いがまだない時に、調べていないことが見えるようにする。 */
+function describeKinds(kinds: string[]) {
+  const known = [...readKinds().keys()].filter((kind) => kind !== COMMON)
+  const list = known.length ? `今ある種類: ${known.join('、')}` : '種類ごとの問いは、まだない'
+  if (kinds.length === 0) return `書かれていない。共通の問いだけで調べた。目的の下に「アプリの種類: 予約」のように書く（${list}）`
+  const missing = kinds.filter((kind) => !known.includes(kind))
+  return kinds.join('、') + (missing.length ? `（「${missing.join('」「')}」の問いはまだない。${list}）` : '')
 }
 
 /** 調べるファイルの並びと、入れ子のフォルダにあったファイル。フォルダなら アプリ.feature を先頭にする。 */

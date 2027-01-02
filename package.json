@@ -5,7 +5,7 @@
   "description": "アプリの遺伝子（.feature）が成り立っているかを調べる",
   "type": "module",
   "bin": { "tane": "dist/tane.js" },
-  "files": ["dist"],
+  "files": ["dist", "種類"],
   "scripts": {
     "test": "node --test",
     "typecheck": "tsc",

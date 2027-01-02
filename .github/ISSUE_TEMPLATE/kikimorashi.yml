@@ -19,7 +19,7 @@ body:
     id: question
     attributes:
       label: どう聞いていれば気づけたか
-      description: どのアプリでも使える問いの形で書く。
+      description: 同じ種類のアプリで使える問いの形で書く。無理に、どのアプリにも当てはまる言い方にしない。
     validations:
       required: true
   - type: input

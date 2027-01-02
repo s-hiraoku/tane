@@ -6,7 +6,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Question } from '../bin/check.ts'
+import { readKinds } from '../bin/kinds.ts'
+import type { Question } from '../bin/kinds.ts'
 
 type Trees = { before: string, after: string }
 type Failure = { name: string, details: string[] }
@@ -18,6 +19,7 @@ const OWN_ROOT = fileURLToPath(new URL('..', import.meta.url))
 /** ここを変える PR は、条件そのものを変えられるので、必ず落とす。本人だけが、中身を見て例外としてマージする。 */
 const PROTECTED = [/^\.github\//, /^gate\//, /^package(-lock)?\.json$/, /^tsconfig(\..+)?\.json$/]
 const SKILLS = '.claude/skills/'
+const KINDS = '種類/'
 const CASES = 'test/聞き漏らし'
 const INTERRUPTED = 'テストが最後まで動かなかった'
 const SKILL_SECTIONS = ['機械で直せない理由', '比べた結果'] as const
@@ -40,7 +42,7 @@ async function judge({ before, after }: Trees, work: string, changed: string[], 
   const passed: string[] = []
   const require = (ok: boolean, name: string, details: string[] = []) => (ok ? passed.push(name) : failures.push({ name, details }))
 
-  const codeChanged = changed.some((file) => file.startsWith('bin/'))
+  const codeChanged = changed.some((file) => file.startsWith('bin/') || file.startsWith(KINDS))
   // 直す前のテストで上書きし、テストを消したりゆるめたりしても見つかるようにする。新しい例は残す。
   const oldTests = mix(work, 'old-tests', after, before)
   const newTests = mix(work, 'new-tests', before, after)
@@ -129,12 +131,12 @@ function code(text: string) {
 /** 問いの表の変化。 */
 function questionChanges(before: string, after: string) {
   const read = (tree: string) => {
-    const file = join(tree, 'bin/questions.json')
-    const questions: Question[] = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
+    const root = join(tree, KINDS)
+    const questions = existsSync(root) ? [...readKinds(root).values()].flat() : []
     return new Map(questions.map((question) => [question.id, question]))
   }
   const [old, now] = [read(before), read(after)]
-  const show = ({ words, ask, issue }: Question) => `${words.map((word) => `「${word}」`).join('')}が出たら聞く: ${ask}（#${issue}）`
+  const show = ({ kind, words, ask, issue }: Question) => `【${kind}】${words.map((word) => `「${word}」`).join('')}が出たら聞く: ${ask}（#${issue}）`
   return [
     ...[...now.values()].filter(({ id }) => !old.has(id)).map((question) => `- ＋ ${show(question)}`),
     ...[...now.values()].flatMap((question) => {

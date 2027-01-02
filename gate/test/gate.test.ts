@@ -1,7 +1,7 @@
 // 通す条件が、わざと壊した PR で本当に落ちるかを確かめる。
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
@@ -31,7 +31,7 @@ ${rule}
 const missed = gene('  ルール: 写真を日付の名前のフォルダへ移動する')
 const question = { id: '移動先', words: ['移動'], ask: '移動先に同じ名前の物があれば、どうするか。', issue: 900 }
 const improvement = {
-  'bin/questions.json': JSON.stringify([question]),
+  '種類/共通/問い.json': JSON.stringify([question]),
   'test/聞き漏らし/900-移動先/見逃し.feature': missed,
   'test/聞き漏らし/900-移動先/直し.feature': missed.replace('  ルール:', '  @問い:移動先\n  ルール:'),
 }
@@ -44,10 +44,10 @@ async function judge(files: Record<string, string | undefined>, body?: string) {
     assert.equal(status, 0, stderr)
   }
   try {
-    for (const name of ['bin', 'test', 'gate', '見本', '.claude', 'package.json', 'package-lock.json']) {
+    for (const name of ['bin', '種類', 'test', 'gate', '見本', '.claude', 'package.json', 'package-lock.json']) {
       cpSync(join(root, name), join(repo, name), { recursive: true })
     }
-    writeFileSync(join(repo, 'bin/questions.json'), '[]')
+    writeFileSync(join(repo, '種類/共通/問い.json'), '[]')
     rmSync(join(repo, 'test/聞き漏らし'), { recursive: true, force: true })
     git('init', '-q')
     git('add', '-A')
@@ -78,7 +78,7 @@ describe('通す条件', { concurrency: 4 }, () => {
     const { ok, ready, memo } = await judge(improvement)
     assert.ok(ok && ready, memo)
     assert.match(memo, /^## 判断メモ: 読むだけです/)
-    assert.match(memo, /＋ 「移動」が出たら聞く: .*（#900）/)
+    assert.match(memo, /＋ 【共通】「移動」が出たら聞く: .*（#900）/)
     assert.match(memo, /直す前: 指摘なし\n直した後: 「移動」がある/)
   })
 
@@ -93,7 +93,7 @@ describe('通す条件', { concurrency: 4 }, () => {
   })
 
   test('良い見本に新しい指摘が出る PR は落ちる', async () => {
-    const noisy = { ...improvement, 'bin/questions.json': JSON.stringify([{ ...question, words: ['移動', '予約'] }]) }
+    const noisy = { ...improvement, '種類/共通/問い.json': JSON.stringify([{ ...question, words: ['移動', '予約'] }]) }
     assertFails(await judge(noisy), '良い見本に')
   })
 
@@ -103,7 +103,8 @@ describe('通す条件', { concurrency: 4 }, () => {
   })
 
   test('テストが1件も動かない PR は落ちる', async () => {
-    const none = { 'test/check.test.ts': undefined, 'test/init.test.ts': undefined, 'test/cases.test.ts': undefined }
+    const tests = readdirSync(join(root, 'test')).filter((name) => name.endsWith('.test.ts') && name !== 'app.test.ts')
+    const none = Object.fromEntries(tests.map((name) => [`test/${name}`, undefined]))
     assertFails(await judge(none), 'テストが1件以上動き')
   })
 
