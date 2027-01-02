@@ -28,19 +28,20 @@ jobs:
         run: |
           echo '::error::fork からの PR のコードは、自動では動かさない。中身を見てから、このリポジトリのブランチで出し直す'
           exit 1
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: main
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: refs/pull/${{ github.event.pull_request.number }}/merge
           path: pr
           fetch-depth: 2
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
+          package-manager-cache: false
       - run: npm ci --ignore-scripts
         working-directory: main
       - run: node main/gate/gate.js pr out
@@ -49,7 +50,7 @@ jobs:
       - if: always() && hashFiles('out/memo.md') != ''
         run: cat out/memo.md >> "$GITHUB_STEP_SUMMARY"
       - if: always() && hashFiles('out/memo.md') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: memo
           path: out
@@ -68,7 +69,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       PR: ${{ github.event.pull_request.number }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: memo
           path: out
