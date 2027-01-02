@@ -59,7 +59,7 @@ jobs:
           issue=$(gh api --paginate "repos/$GH_REPO/issues?state=open&sort=created&direction=asc&per_page=100" | jq -rs --argjson prs "$prs" --arg asked "$ASKED" '
             [ .[][]
               | select(.pull_request | not)
-              | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))
+              | select(.author_association | IN("OWNER", "COLLABORATOR"))
               | (.number | tostring) as $number
               | [.labels[].name] as $labels
               | if $asked != "" then select($number == $asked) else
@@ -97,7 +97,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$GH_REPO/issues/$ISSUE" --jq '"# " + .title + "\n\n" + (.body // "")' > "$RUNNER_TEMP/issue.md"
-          gh api --paginate "repos/$GH_REPO/issues/$ISSUE/comments" --jq '.[] | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) | "\n## コメント\n\n" + .body' >> "$RUNNER_TEMP/issue.md"
+          gh api --paginate "repos/$GH_REPO/issues/$ISSUE/comments" --jq '.[] | select(.author_association | IN("OWNER", "COLLABORATOR")) | "\n## コメント\n\n" + .body' >> "$RUNNER_TEMP/issue.md"
           git switch -c "improve/$ISSUE"
       - uses: anthropics/claude-code-action@v1
         with:
