@@ -14,16 +14,23 @@ export function startFrom(name: string, source: string) {
   const { purposeEnd, described, nodes, optional } = confirmable(source)
   const version = createHash('sha256').update(source).digest('hex').slice(0, 8)
   const marks = new Map(nodes.map(({ tags, location }) => [tags.at(-1)?.location.line ?? location.line, tags.length > 0]))
-  return source.split(/\r?\n/).flatMap((text, index) => {
+  const lines = source.split(/\r?\n/)
+  // 外した行の前と後ろが両方空いていると、空の行が続く。後ろの1行も外す。
+  const spare = (index: number) => {
+    let before = index - 1
+    while (optional.has(before + 1)) before--
+    return before < index - 1 && !lines[index]!.trim() && !lines[before]?.trim()
+  }
+  return lines.flatMap((text, index) => {
     const line = index + 1
     const marked = described.includes(line) ? `${text.trimEnd()} ${UNCONFIRMED}` : text
     if (line === purposeEnd) return [marked, '', `  アプリの種類: ${name}`, `  ${ORIGIN}: ${name}（版 ${version}）`]
-    if (optional.has(line)) return []
+    if (optional.has(line) || spare(index)) return []
     if (described.includes(line)) return [marked]
     const tagged = marks.get(line)
     if (tagged === undefined) return [text]
     return tagged ? [`${text.trimEnd()} ${UNCONFIRMED}`] : [`${text.match(/^\s*/)![0]}${UNCONFIRMED}`, text]
-  }).join('\n').replace(/\n{3,}/g, '\n\n')
+  }).join('\n')
 }
 
 /** 種として成り立っていない所。写した時と同じ形にして調べ、その種類の問いにも当てる。 */

@@ -51,6 +51,12 @@ test('写すと、すべてのルールと例と説明文に @未確認 が付�
   assert.match(copy, /@人が見る @未確認\n  ルール: 空いている枠/)
   assert.match(itemOf(copy, ORIGIN)!, /^予約（版 [0-9a-f]{8}）$/)
   assert.doesNotMatch(copy, /どんな時に使うか/)
+  assert.doesNotMatch(copy, /\n{3,}/)
+})
+
+test('例の中の文章は、空の行も含めてそのまま写す', () => {
+  const text = '      """\n      一\n\n\n      二\n      """\n'
+  assert.ok(startFrom('予約', seed.replace('を予約する\n', `を予約する\n${text}`)).includes(text))
 })
 
 const questions = [{ id: '外の物', kind: '共通', words: ['上書き'], ask: '何かが消えないか。', issue: 1 }]
