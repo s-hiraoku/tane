@@ -12,6 +12,7 @@ const OWN_ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PROTECTED = [/^\.github\//, /^gate\//, /^package(-lock)?\.json$/]
 const SKILLS = '.claude/skills/'
 const CASES = 'test/聞き漏らし'
+const INTERRUPTED = 'テストが最後まで動かなかった'
 const SKILL_SECTIONS = ['機械で直せない理由', '比べた結果']
 
 export async function gate(repo, prBody = '') {
@@ -47,7 +48,7 @@ async function judge({ before, after }, work, changed, prBody) {
   require(old.passed > 0 && old.failed.length === 0, '直す前からあるテストも通る', old.failed)
 
   // ファイルごと動かなかった時の失敗は、見逃しを再現した証拠にならない。
-  const fixed = unfixed.failed.filter((name) => !name.endsWith('.js'))
+  const fixed = unfixed.failed.filter((name) => !name.endsWith('.js') && name !== INTERRUPTED)
   if (codeChanged) {
     require(fixed.length > 0, '直す前は失敗し、直した後は通る例がある', ['新しいテストや例が、直す前の tane でも通ってしまう'])
   }
@@ -171,9 +172,12 @@ async function findings(tree, gene) {
 }
 
 async function runTests(tree) {
-  const { stdout } = await run(tree, ['--test', '--test-reporter=tap', 'test/**/*.test.js'])
+  const { status, stdout } = await run(tree, ['--test', '--test-reporter=tap', 'test/**/*.test.js'])
   const names = (mark) => [...stdout.matchAll(new RegExp(`^${mark} \\d+ - (.*)$`, 'gm'))].map(([, name]) => name)
-  return { passed: names('ok').filter((name) => !/ # (SKIP|TODO)/.test(name)).length, failed: names('not ok') }
+  const failed = names('not ok')
+  // 時間切れなどで途中で止まると、そこまでの「ok」だけが残る。
+  if (status !== 0 && failed.length === 0) failed.push(INTERRUPTED)
+  return { passed: names('ok').filter((name) => !/ # (SKIP|TODO)/.test(name)).length, failed }
 }
 
 /** code に、tests のテストを上書きしたフォルダを作る。 */

@@ -107,6 +107,13 @@ describe('通す条件', { concurrency: 4 }, () => {
     assertFails(await judge(none), 'テストが1件以上動き')
   })
 
+  test('テストが途中で止まった PR は、そこまで通っていても落ちる', async () => {
+    const stopped = "import { test } from 'node:test'\ntest('止める', () => process.kill(process.ppid, 'SIGKILL'))\n"
+    const result = await judge({ 'test/zz.test.js': stopped })
+    assertFails(result, 'テストが1件以上動き')
+    assert.match(result.memo, /最後まで動かなかった|動いたテストが0件/)
+  })
+
   test('スキルを変える PR は、文字数を増やさず、理由と結果がある時だけ通る', async () => {
     const body = '## 機械で直せない理由\n手がかりになる言葉がない\n\n## 比べた結果\n3回中3回聞けた'
     const shorter = { [SKILL]: read(SKILL).replace('人は形式を知らなくてかまいません。', '') }
