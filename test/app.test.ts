@@ -148,3 +148,9 @@ test('同じ記録は、二度送らない', async () => {
   assert.deepEqual(stored[0]!.labels, ['聞き漏らし'])
   assert.doesNotMatch(stored[1]!.body, /中身/)
 })
+
+test('記録に、鍵や電話番号の形をした文字があれば、送らない', () => {
+  for (const [text, expected] of [['ghp_abcdefghij0123456789', /鍵/], ['090-1234-5678', /電話番号/]] as const) {
+    assert.match(reportProblems(`${report}\n${text}\n`, []).join(), expected)
+  }
+})

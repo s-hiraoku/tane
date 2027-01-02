@@ -10,8 +10,11 @@ const KINDS: Record<string, string> = {
   'tane の問題': '起こし方',
   引き継ぎたい改善: '次のアプリで何が良くなるか',
 }
+const URL_PART: [RegExp, string] = [/https?:\/\/\S+/, 'URL']
+/** 公開の場所に出してはいけない形の文字。 */
 const PRIVATE: [RegExp, string][] = [
-  [/https?:\/\/\S+/, 'URL'],
+  [/-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:gh[a-z]_|github_pat_|sk-|xox[a-z]-|AKIA)[\w-]{10,}|\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{32,}\b/, '鍵のような文字'],
+  [/(?<!\d)0\d{1,4}-\d{1,4}-\d{3,4}(?!\d)|\+\d{1,3}[ -]?\d[\d -]{7,}/, '電話番号'],
   [/[\w.+-]+@[\w-]+\.[\w.-]+/, 'メールアドレス'],
   [/(?:^|[\s「『(（`"'])(?:~|\.{1,2})?\/[\w.-]+\/|[A-Za-z]:\\/, 'ファイルの場所'],
 ]
@@ -29,11 +32,18 @@ export function reportProblems(text: string, names: string[]) {
     if (!section(text, name)) problems.push(`「## ${name}」がない`)
   }
   const generic = section(text, 'アプリの種類')
-  for (const [pattern, label] of PRIVATE) if (pattern.test(text)) problems.push(`${label}が入っている。公開されるので消す`)
-  for (const name of new Set(names.filter((name) => name.length > 1 && !generic.includes(name)))) {
-    if (text.toLowerCase().includes(name.toLowerCase())) problems.push(`名前「${name}」が入っている。公開されるので、アプリの種類に言い換える`)
-  }
-  return problems
+  return [...problems, ...leaks(text, names, generic, [URL_PART, ...PRIVATE])]
+}
+
+/** 公開の場所に出せない所。generic は、名前と同じでも出してよい、種類の言葉。 */
+export function leaks(text: string, names: string[], generic: string, patterns = PRIVATE) {
+  const lower = text.toLowerCase()
+  return [
+    ...patterns.filter(([pattern]) => pattern.test(text)).map(([, label]) => `${label}が入っている。公開されるので消す`),
+    ...[...new Set(names)]
+      .filter((name) => name.length > 1 && !generic.includes(name) && lower.includes(name.toLowerCase()))
+      .map((name) => `名前「${name}」が入っている。公開されるので、アプリの種類に言い換える`),
+  ]
 }
 
 export function toIssue(text: string): Issue {
