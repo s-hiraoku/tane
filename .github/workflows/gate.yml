@@ -1,43 +1,64 @@
-# tane の PR が「通す条件」を満たすかを調べ、通ったら判断メモを付ける。
-# pull_request_target は main にあるこのファイルで動くので、PR の中で条件をゆるめても効かない。
+# tane の PR が「通す条件」を満たすかを調べ、結果をコミットに付け、判断メモを書く。
+# workflow_run は main にあるこのファイルで動くので、PR の中で条件をゆるめても効かない。
+# 同じ働きの pull_request_target は、公開のリポジトリでは GitHub が標準で止めている。
 name: gate
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, edited]
-    branches: [main]
+  workflow_run:
+    workflows: [test]
+    types: [requested]
 
 permissions: {}
 
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  # fork からの PR では空になる。結果が付かないので、必須にしていればマージできない。
+  PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+  HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
 concurrency:
-  group: gate-${{ github.event.pull_request.number }}
+  group: gate-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: true
 
 jobs:
+  start:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.pull_requests[0]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+      statuses: write
+    outputs:
+      body: ${{ steps.pr.outputs.body }}
+    steps:
+      - run: gh api "repos/$GH_REPO/statuses/$HEAD_SHA" -f state=pending -f context=通す条件 -f description=調べています -f target_url="$RUN_URL" --silent
+      - id: pr
+        run: |
+          mark="body-$(openssl rand -hex 16)"
+          { echo "body<<$mark"; gh api "repos/$GH_REPO/pulls/$PR" --jq '.body // ""'; echo "$mark"; } >> "$GITHUB_OUTPUT"
+
   gate:
-    name: 通す条件
+    needs: start
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # PR のコードを動かすので、書き込みの権限も、鍵も渡さない。
     permissions:
       contents: read
     steps:
-      # job を飛ばすと合格として扱われるので、ここで落とす。
-      - name: fork からの PR は、自動では調べない
-        if: github.event.pull_request.head.repo.full_name != github.repository
-        run: |
-          echo '::error::fork からの PR のコードは、自動では動かさない。中身を見てから、このリポジトリのブランチで出し直す'
-          exit 1
       - uses: actions/checkout@v7
         with:
           path: main
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: refs/pull/${{ github.event.pull_request.number }}/merge
+          ref: refs/pull/${{ env.PR }}/merge
           path: pr
           fetch-depth: 2
           persist-credentials: false
+      # 調べる中身と、結果を付けるコミットが違えば落とす。新しいコミットは、別の実行が調べる。
+      - run: test "$(git -C pr rev-parse HEAD^2)" = "$HEAD_SHA"
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -46,7 +67,8 @@ jobs:
         working-directory: main
       - run: node main/gate/gate.js pr out
         env:
-          PR_BODY: ${{ github.event.pull_request.body }}
+          GH_TOKEN: ''
+          PR_BODY: ${{ needs.start.outputs.body }}
       - if: always() && hashFiles('out/memo.md') != ''
         run: cat out/memo.md >> "$GITHUB_STEP_SUMMARY"
       - if: always() && hashFiles('out/memo.md') != ''
@@ -55,20 +77,21 @@ jobs:
           name: memo
           path: out
 
-  memo:
-    name: 判断メモ
-    needs: gate
-    if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
+  report:
+    needs: [start, gate]
+    if: ${{ !cancelled() && needs.start.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       issues: write
       pull-requests: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      PR: ${{ github.event.pull_request.number }}
+      statuses: write
     steps:
+      - run: |
+          if [ "$RESULT" = success ]; then state=success; text=満たしています; else state=failure; text=満たしていません; fi
+          gh api "repos/$GH_REPO/statuses/$HEAD_SHA" -f state=$state -f context=通す条件 -f description=$text -f target_url="$RUN_URL" --silent
+        env:
+          RESULT: ${{ needs.gate.result }}
       - uses: actions/download-artifact@v8
         with:
           name: memo

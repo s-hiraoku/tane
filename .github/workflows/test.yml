@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # 説明を書き直した時も、gate が調べ直せるようにする。
+    types: [opened, synchronize, reopened, edited]
 
 jobs:
   test:
