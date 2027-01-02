@@ -49,6 +49,8 @@ async function judge(files: Record<string, string | undefined>, body?: string) {
     }
     writeFileSync(join(repo, '種類/共通/問い.json'), '[]')
     rmSync(join(repo, 'test/聞き漏らし'), { recursive: true, force: true })
+    // git を何度も動かして遅く、ここで確かめることには要らない。
+    rmSync(join(repo, 'test/app.test.ts'))
     git('init', '-q')
     git('add', '-A')
     git('commit', '-qm', '直す前')
