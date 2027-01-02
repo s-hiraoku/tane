@@ -40,7 +40,7 @@ const improvement = {
  * 調べる PR に入れるテスト。通す条件は1つの PR でテストを3回動かすので、tane の全部のテストを入れると、とても遅くなる。
  * 全部のテストは npm test が別に動かす。ここでは、条件が落ちるかを確かめるのに要る物だけにする。
  */
-const TESTS = ['test/cases.test.ts']
+const TESTS = ['test/cases.test.ts', 'test/seed.test.ts']
 const TAG_TEST = 'test/tag.test.ts'
 const tagTest = `import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -140,6 +140,19 @@ describe('通す条件', { concurrency: 4 }, () => {
     assert.match(memo, /> 手がかりになる言葉がない/)
     assertFails(await judge(shorter, '## 機械で直せない理由\n<!-- ここに書く -->\n## 比べた結果\n良くなった'), '理由と、比べた結果')
     assertFails(await judge({ [SKILL]: `${read(SKILL)}\n長くする\n` }, body), '文字数が増えていない')
+  })
+
+  test('新しい種は、成り立っていれば通り、汎用かを人に聞く', async () => {
+    const seed = missed
+      .replace('  言葉\n', '  どんな時に使うか: 写真やファイルを分けるアプリ\n\n  言葉\n')
+      .replace('自由に決めてよいこと: 見た目\n', '自由に決めてよいこと: 見た目\n\n  対話で決めること\n  - 何ごとに分けるか\n')
+      .replace('へ移動する', 'へ3秒で移動する')
+    const { ok, memo } = await judge({ '種類/整理/種.feature': seed })
+    assert.ok(ok, memo)
+    assert.match(memo, /^## 判断メモ: 確認が1つあります/)
+    assert.match(memo, /種「整理」: 写真やファイルを分けるアプリ/)
+    assert.match(memo, /値が残っている: .*3秒/)
+    assertFails(await judge({ '種類/整理/種.feature': missed }), 'テストが1件以上動き')
   })
 
   test('通す条件を変える PR は、ほかが通っても落とし、人を呼ぶ', async () => {

@@ -154,6 +154,16 @@ function readDescription(feature: Feature, lines: string[]) {
   return { purpose, items }
 }
 
+/** ルールの名前と、機能の説明文の行。 */
+export function outline(source: string) {
+  const { feature } = parse(source)
+  if (!feature) return { rules: [], described: [] }
+  return {
+    rules: feature.children.flatMap(({ rule }) => rule?.name ?? []),
+    described: descriptionLines(feature, source.split(/\r?\n/)).map(({ text }) => text).filter(Boolean),
+  }
+}
+
 /** 種の中で、本人の確認が要る行。ルールとシナリオは行の上に、説明文は行の終わりに印を付ける。 */
 export function confirmable(source: string) {
   const { feature, errors } = parse(source)

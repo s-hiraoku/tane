@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { check, itemOf, ORIGIN, UNCONFIRMED } from '../bin/check.ts'
 import { readSeeds } from '../bin/kinds.ts'
-import { seedList, seedProblems, startFrom } from '../bin/seed.ts'
+import { leaks } from '../bin/report.ts'
+import { compareTrial, seedList, seedNotices, seedProblems, startFrom } from '../bin/seed.ts'
 
 const seed = `# language: ja
 機能: 予約
@@ -74,4 +75,31 @@ test('種として足りない所を見つける', () => {
     assert.ok(seed.includes(from), from)
     assert.match(seedProblems('予約', seed.replace(from, to), questions).join('\n'), expected)
   }
+})
+
+test('登録する前に、元のアプリの名前と、鍵や連絡先の形をした文字を見つける', () => {
+  const found = (text: string) => leaks(`${seed}\n${text}`, ['hana-yoyaku', '予約'], ['予約'])
+  assert.deepEqual(found(''), [])
+  for (const [text, expected] of [
+    ['hana-yoyaku', /名前「hana-yoyaku」/],
+    ['ghp_abcdefghij0123456789', /鍵/],
+    ['a@example.com', /メールアドレス/],
+    ['090-1234-5678', /電話番号/],
+    ['/home/hana/app', /ファイルの場所/],
+  ] as const) assert.match(found(text).join(), expected)
+})
+
+test('ルールと説明文に残った値を、人に見せる', () => {
+  assert.deepEqual(seedNotices(seed), [])
+  const fixed = seed.replace('二重に予約できない', '二重に予約できず、18時まで取り消せる')
+  assert.deepEqual(seedNotices(fixed), ['同じ枠に、二重に予約できず、18時まで取り消せる'])
+})
+
+test('別のアプリで使われなかったルールを、汎用ではない候補にする', () => {
+  const copied = startFrom('予約', seed)
+  assert.match(compareTrial(seed, copied).problems.join(), /いつまで取り消せるか/)
+  const trial = copied.replace('  - いつまで取り消せるか\n', '').replace('対話で決めること', '対話で決めること: なし')
+  assert.deepEqual(compareTrial(seed, trial), { problems: [], dropped: [] })
+  assert.deepEqual(compareTrial(seed, trial.replace('空いている枠が、すぐわかる', '空いた席が見える')).dropped, ['空いている枠が、すぐわかる'])
+  assert.equal(compareTrial(seed, '').problems.length, 1)
 })

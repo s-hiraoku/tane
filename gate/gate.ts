@@ -6,14 +6,16 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readKinds } from '../bin/kinds.ts'
+import { readKinds, readSeeds } from '../bin/kinds.ts'
 import type { Question } from '../bin/kinds.ts'
+import { itemOf, outline, USE } from '../bin/check.ts'
 import { section } from '../bin/section.ts'
+import { seedNotices } from '../bin/seed.ts'
 
 type Trees = { before: string, after: string }
 type Failure = { name: string, details: string[] }
 type Skill = { size: { before: number, after: number }, reason: string, compared: string }
-type Memo = { failures: Failure[], passed: string[], guarded: string[], fixed: string[], changes: string[], skill: Skill | false }
+type Memo = { failures: Failure[], passed: string[], guarded: string[], fixed: string[], changes: string[], seeds: string[], skill: Skill | false }
 type Output = { status: number | string | null | undefined, stdout: string, stderr: string }
 
 const OWN_ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -21,6 +23,8 @@ const OWN_ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PROTECTED = [/^\.github\//, /^gate\//, /^package(-lock)?\.json$/, /^tsconfig(\..+)?\.json$/]
 const SKILLS = '.claude/skills/'
 const KINDS = '種類/'
+/** 種は、テストがいつも調べる。直す前に失敗する例は作れないので求めない。 */
+const SEED = '/種.feature'
 const CASES = 'test/聞き漏らし'
 const INTERRUPTED = 'テストが最後まで動かなかった'
 const SKILL_SECTIONS = ['機械で直せない理由', '比べた結果'] as const
@@ -43,7 +47,7 @@ async function judge({ before, after }: Trees, work: string, changed: string[], 
   const passed: string[] = []
   const require = (ok: boolean, name: string, details: string[] = []) => (ok ? passed.push(name) : failures.push({ name, details }))
 
-  const codeChanged = changed.some((file) => file.startsWith('bin/') || file.startsWith(KINDS))
+  const codeChanged = changed.some((file) => file.startsWith('bin/') || (file.startsWith(KINDS) && !file.endsWith(SEED)))
   // 直す前のテストで上書きし、テストを消したりゆるめたりしても見つかるようにする。新しい例は残す。
   const oldTests = mix(work, 'old-tests', after, before)
   const newTests = mix(work, 'new-tests', before, after)
@@ -84,19 +88,20 @@ async function judge({ before, after }: Trees, work: string, changed: string[], 
       passed,
       guarded,
       fixed,
+      seeds: newSeeds(before, after),
       changes: [...questionChanges(before, after), ...(await caseResults(before, after))],
       skill: skillChanged && { size, reason: section(prBody, SKILL_SECTIONS[0]), compared: section(prBody, SKILL_SECTIONS[1]) },
     }),
   }
 }
 
-function memo({ failures, passed, guarded, fixed, changes, skill }: Memo) {
+function memo({ failures, passed, guarded, fixed, changes, seeds, skill }: Memo) {
   const title = guarded.length
     ? '検査を変えています'
     : failures.length
       ? 'まだ判断できません。条件を満たしていません'
-      : skill
-        ? '確認が1つあります'
+      : skill || seeds.length
+        ? `確認が${Number(!!skill) + Number(seeds.length > 0)}つあります`
         : '読むだけです'
   const list = (items: string[]) => items.map((item) => `- ${item}`)
   const block = (heading: string, lines: string[]) => (lines.length ? ['', `### ${heading}`, '', ...lines] : [])
@@ -112,7 +117,8 @@ function memo({ failures, passed, guarded, fixed, changes, skill }: Memo) {
           '', ...quote(skill.reason || '（理由が書かれていない）'), '', '比べた結果:', '', ...quote(skill.compared || '（結果が書かれていない）'),
         ]
       : []),
-    ...block('変わること', changes.length ? changes : ['問いの表と、聞き漏らしの例は変わりません。']),
+    ...block('種について答えてほしいこと', seeds.length ? ['次の種は、同じ種類のどのアプリにも使える中身ですか？ 1つのアプリだけの事情があれば、外すか「対話で決めること」に移します。', '', ...seeds] : []),
+    ...block('変わること', changes.length ? changes : seeds.length ? [] : ['問いの表と、聞き漏らしの例は変わりません。']),
     ...block('満たしていない条件', failures.flatMap(({ name, details }) => [`- ${name}`, ...details.slice(0, 10).map((detail) => `  - ${code(detail)}`)])),
     ...block('確かめ済み', [
       `機械の条件 ${passed.length}/${passed.length + failures.length}。別の AI の確認は、まだありません。`,
@@ -146,6 +152,21 @@ function questionChanges(before: string, after: string) {
     }),
     ...[...old.values()].filter(({ id }) => !now.has(id)).map((question) => `- − ${show(question)}`),
   ]
+}
+
+/** 足したか直した種の、使う時、ルールの変化、値が残っている所。 */
+function newSeeds(before: string, after: string) {
+  const read = (tree: string) => (existsSync(join(tree, KINDS)) ? readSeeds(join(tree, KINDS)) : new Map<string, string>())
+  const old = read(before)
+  return [...read(after)].filter(([name, source]) => old.get(name) !== source).flatMap(([name, source]) => {
+    const [was, now] = [outline(old.get(name) ?? '').rules, outline(source).rules]
+    return [
+      `- 種「${name}」: ${itemOf(source, USE)}`,
+      ...now.filter((rule) => !was.includes(rule)).map((rule) => `  - ＋ ${rule}`),
+      ...was.filter((rule) => !now.includes(rule)).map((rule) => `  - − ${rule}`),
+      ...seedNotices(source).map((notice) => `  - 値が残っている: ${notice}`),
+    ]
+  })
 }
 
 /** 新しい例を、直す前と後の tane で調べた結果。 */

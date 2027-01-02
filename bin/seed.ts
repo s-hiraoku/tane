@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { check, confirmable, itemOf, ORIGIN, QUESTIONS, TO_DECIDE, UNCONFIRMED, USE } from './check.ts'
+import { check, confirmable, itemOf, ORIGIN, outline, QUESTIONS, TO_DECIDE, UNCONFIRMED, USE } from './check.ts'
 
 /** 選ぶための一覧。中身は出さず、名前と、どんな時に使うかだけを並べる。 */
 export function seedList(seeds: Map<string, string>) {
@@ -47,4 +47,19 @@ export function seedProblems(name: string, source: string, questions = QUESTIONS
     ...[...copied.complete, ...copied.checkable, ...copied.consistent].map(({ message }) => message),
     ...copied.unanswered.slice(undecided).map(({ message }) => message),
   ]
+}
+
+/** 1つのアプリだけの値かもしれない所。例の中の数字は題材なので見ない。残してよいかは人が決める。 */
+export function seedNotices(source: string) {
+  const { rules, described } = outline(source)
+  const values = [...rules, ...described].filter((text) => /[0-9０-９]+\s*(円|ドル|時|分|秒|日|週|月|年|回|人|件|個|%|％)/.test(text))
+  return [...values, ...(source.match(/https?:\/\/\S+/g) ?? [])]
+}
+
+/** 種から試しに作った別のアプリの遺伝子を調べる。使われなかったルールは、汎用ではない候補。 */
+export function compareTrial(seed: string, trial: string) {
+  const result = check([{ file: '試し.feature', source: trial }])
+  const found = result.unreadable ?? [...result.complete, ...result.checkable, ...result.consistent, ...result.unanswered]
+  const used = outline(trial).rules
+  return { problems: found.map(({ message }) => message), dropped: outline(seed).rules.filter((name) => !used.includes(name)) }
 }

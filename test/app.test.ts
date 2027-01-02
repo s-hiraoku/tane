@@ -149,6 +149,12 @@ test('同じ記録は、二度送らない', async () => {
   assert.doesNotMatch(stored[1]!.body, /中身/)
 })
 
+test('記録に、鍵や電話番号の形をした文字があれば、送らない', () => {
+  for (const [text, expected] of [['ghp_abcdefghij0123456789', /鍵/], ['090-1234-5678', /電話番号/]] as const) {
+    assert.match(reportProblems(`${report}\n${text}\n`, []).join(), expected)
+  }
+})
+
 test('アプリの種類にアプリの名前を書いても、名前を見逃さない', () => {
   const leaked = report.replace('在庫の記録', 'hanako-zaiko').replace('同じ物が2つ並んだ。', 'hanako-zaiko で、同じ物が2つ並んだ。')
   assert.match(reportProblems(leaked, ['hanako-zaiko']).join(), /名前「hanako-zaiko」が入っている/)
