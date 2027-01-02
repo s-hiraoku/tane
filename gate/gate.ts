@@ -1,21 +1,28 @@
 // tane の PR が「通す条件」を満たすかを調べ、人が読む判断メモを書く。
-// 使い方: node gate/gate.js <PR をマージした形のリポジトリ> <結果を書くフォルダ>
+// 使い方: node gate/gate.ts <PR をマージした形のリポジトリ> <結果を書くフォルダ>
 // 直す前は HEAD^1、直した後は HEAD。PR の説明は、環境変数 PR_BODY で受け取る。
 import { execFile, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { Question } from '../bin/check.ts'
+
+type Trees = { before: string, after: string }
+type Failure = { name: string, details: string[] }
+type Skill = { size: { before: number, after: number }, reason: string, compared: string }
+type Memo = { failures: Failure[], passed: string[], guarded: string[], fixed: string[], changes: string[], skill: Skill | false }
+type Output = { status: number | string | null | undefined, stdout: string, stderr: string }
 
 const OWN_ROOT = fileURLToPath(new URL('..', import.meta.url))
 /** ここを変える PR は、条件そのものを変えられるので、必ず落とす。本人だけが、中身を見て例外としてマージする。 */
-const PROTECTED = [/^\.github\//, /^gate\//, /^package(-lock)?\.json$/]
+const PROTECTED = [/^\.github\//, /^gate\//, /^package(-lock)?\.json$/, /^tsconfig(\..+)?\.json$/]
 const SKILLS = '.claude/skills/'
 const CASES = 'test/聞き漏らし'
 const INTERRUPTED = 'テストが最後まで動かなかった'
-const SKILL_SECTIONS = ['機械で直せない理由', '比べた結果']
+const SKILL_SECTIONS = ['機械で直せない理由', '比べた結果'] as const
 
-export async function gate(repo, prBody = '') {
+export async function gate(repo: string, prBody = '') {
   const work = mkdtempSync(join(tmpdir(), 'tane-gate-'))
   try {
     const trees = {
@@ -28,10 +35,10 @@ export async function gate(repo, prBody = '') {
   }
 }
 
-async function judge({ before, after }, work, changed, prBody) {
-  const failures = []
-  const passed = []
-  const require = (ok, name, details = []) => (ok ? passed.push(name) : failures.push({ name, details }))
+async function judge({ before, after }: Trees, work: string, changed: string[], prBody: string) {
+  const failures: Failure[] = []
+  const passed: string[] = []
+  const require = (ok: boolean, name: string, details: string[] = []) => (ok ? passed.push(name) : failures.push({ name, details }))
 
   const codeChanged = changed.some((file) => file.startsWith('bin/'))
   // 直す前のテストで上書きし、テストを消したりゆるめたりしても見つかるようにする。新しい例は残す。
@@ -48,7 +55,7 @@ async function judge({ before, after }, work, changed, prBody) {
   require(old.passed > 0 && old.failed.length === 0, '直す前からあるテストも通る', old.failed)
 
   // ファイルごと動かなかった時の失敗は、見逃しを再現した証拠にならない。
-  const fixed = unfixed.failed.filter((name) => !name.endsWith('.js') && name !== INTERRUPTED)
+  const fixed = unfixed.failed.filter((name) => !name.endsWith('.ts') && name !== INTERRUPTED)
   if (codeChanged) {
     require(fixed.length > 0, '直す前は失敗し、直した後は通る例がある', ['新しいテストや例が、直す前の tane でも通ってしまう'])
   }
@@ -80,7 +87,7 @@ async function judge({ before, after }, work, changed, prBody) {
   }
 }
 
-function memo({ failures, passed, guarded, fixed, changes, skill }) {
+function memo({ failures, passed, guarded, fixed, changes, skill }: Memo) {
   const title = guarded.length
     ? '検査を変えています'
     : failures.length
@@ -88,9 +95,9 @@ function memo({ failures, passed, guarded, fixed, changes, skill }) {
       : skill
         ? '確認が1つあります'
         : '読むだけです'
-  const list = (items) => items.map((item) => `- ${item}`)
-  const block = (heading, lines) => (lines.length ? ['', `### ${heading}`, '', ...lines] : [])
-  const quote = (text) => text.split('\n').map((line) => `> ${line}`)
+  const list = (items: string[]) => items.map((item) => `- ${item}`)
+  const block = (heading: string, lines: string[]) => (lines.length ? ['', `### ${heading}`, '', ...lines] : [])
+  const quote = (text: string) => text.split('\n').map((line) => `> ${line}`)
   return [
     `## 判断メモ: ${title}`,
     ...block('先に見てほしいこと', guarded.length
@@ -115,37 +122,39 @@ function memo({ failures, passed, guarded, fixed, changes, skill }) {
   ].join('\n')
 }
 
-function code(text) {
+function code(text: string) {
   return `\`${text.replaceAll('`', "'").replace(/\s+/g, ' ')}\``
 }
 
 /** 問いの表の変化。 */
-function questionChanges(before, after) {
-  const read = (tree) => {
+function questionChanges(before: string, after: string) {
+  const read = (tree: string) => {
     const file = join(tree, 'bin/questions.json')
-    return new Map((existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []).map((question) => [question.id, question]))
+    const questions: Question[] = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
+    return new Map(questions.map((question) => [question.id, question]))
   }
   const [old, now] = [read(before), read(after)]
-  const show = ({ words, ask, issue }) => `${words.map((word) => `「${word}」`).join('')}が出たら聞く: ${ask}（#${issue}）`
+  const show = ({ words, ask, issue }: Question) => `${words.map((word) => `「${word}」`).join('')}が出たら聞く: ${ask}（#${issue}）`
   return [
     ...[...now.values()].filter(({ id }) => !old.has(id)).map((question) => `- ＋ ${show(question)}`),
-    ...[...now.values()]
-      .filter((question) => old.has(question.id) && JSON.stringify(old.get(question.id)) !== JSON.stringify(question))
-      .flatMap((question) => [`- 前: ${show(old.get(question.id))}`, `- 後: ${show(question)}`]),
+    ...[...now.values()].flatMap((question) => {
+      const previous = old.get(question.id)
+      return previous && JSON.stringify(previous) !== JSON.stringify(question) ? [`- 前: ${show(previous)}`, `- 後: ${show(question)}`] : []
+    }),
     ...[...old.values()].filter(({ id }) => !now.has(id)).map((question) => `- − ${show(question)}`),
   ]
 }
 
 /** 新しい例を、直す前と後の tane で調べた結果。 */
-async function caseResults(before, after) {
-  const names = (tree) => (existsSync(join(tree, CASES)) ? readdirSync(join(tree, CASES)) : [])
+async function caseResults(before: string, after: string) {
+  const names = (tree: string) => (existsSync(join(tree, CASES)) ? readdirSync(join(tree, CASES)) : [])
   const results = names(after)
     .filter((name) => !names(before).includes(name))
     .map(async (name) => {
       const kind = ['見逃し', '誤った指摘'].find((kind) => existsSync(join(after, CASES, name, `${kind}.feature`)))
       if (!kind) return []
       const file = join(after, CASES, name, `${kind}.feature`)
-      const show = async (tree) => (await findings(tree, file)).map(({ text }) => text).join('\n') || '指摘なし'
+      const show = async (tree: string) => (await findings(tree, file)).map(({ text }) => text).join('\n') || '指摘なし'
       const [old, now] = await Promise.all([show(before), show(after)])
       return ['', `例「${name}」の${kind}を調べた結果`, '', '```text', `直す前: ${old}`, `直した後: ${now}`, '```']
     })
@@ -153,8 +162,8 @@ async function caseResults(before, after) {
 }
 
 /** 直す前からある良い見本に、直した後の tane だけが出す指摘。 */
-async function newFindings(before, after) {
-  const entries = (dir) => (existsSync(join(before, dir)) ? readdirSync(join(before, dir)).map((name) => join(before, dir, name)) : [])
+async function newFindings(before: string, after: string) {
+  const entries = (dir: string) => (existsSync(join(before, dir)) ? readdirSync(join(before, dir)).map((name) => join(before, dir, name)) : [])
   const genes = [...entries('見本'), ...entries(CASES).map((dir) => join(dir, '直し.feature')).filter(existsSync)]
   const found = genes.map(async (gene) => {
     const [old, now] = await Promise.all([findings(before, gene), findings(after, gene)])
@@ -165,15 +174,15 @@ async function newFindings(before, after) {
 }
 
 /** tane のコマンドが出した指摘。異常終了も1つの指摘として数える。 */
-async function findings(tree, gene) {
-  const { status, stdout, stderr } = await run(tree, [join(tree, 'bin/tane.js'), gene])
-  const found = [...stdout.matchAll(/^ {3}(.+?):(\d+): (.*)$/gm)].map(([, file, line, text]) => ({ place: `${basename(file)}:${line}`, text }))
-  return [0, 1, 2].includes(status) && !/^\s+at /m.test(stderr) ? found : [...found, { place: basename(gene), text: 'tane が異常終了した' }]
+async function findings(tree: string, gene: string) {
+  const { status, stdout, stderr } = await run(tree, [join(tree, 'bin/tane.ts'), gene])
+  const found = [...stdout.matchAll(/^ {3}(.+?):(\d+): (.*)$/gm)].map(([, file = '', line, text = '']) => ({ place: `${basename(file)}:${line}`, text }))
+  return [0, 1, 2].some((code) => code === status) && !/^\s+at /m.test(stderr) ? found : [...found, { place: basename(gene), text: 'tane が異常終了した' }]
 }
 
-async function runTests(tree) {
-  const { status, stdout } = await run(tree, ['--test', '--test-reporter=tap', 'test/**/*.test.js'])
-  const names = (mark) => [...stdout.matchAll(new RegExp(`^${mark} \\d+ - (.*)$`, 'gm'))].map(([, name]) => name)
+async function runTests(tree: string) {
+  const { status, stdout } = await run(tree, ['--test', '--test-reporter=tap', 'test/**/*.test.ts'])
+  const names = (mark: string) => [...stdout.matchAll(new RegExp(`^${mark} \\d+ - (.*)$`, 'gm'))].map(([, name = '']) => name)
   const failed = names('not ok')
   // 時間切れなどで途中で止まると、そこまでの「ok」だけが残る。
   if (status !== 0 && failed.length === 0) failed.push(INTERRUPTED)
@@ -181,14 +190,14 @@ async function runTests(tree) {
 }
 
 /** code に、tests のテストを上書きしたフォルダを作る。 */
-function mix(work, name, code, tests) {
+function mix(work: string, name: string, code: string, tests: string) {
   const dir = join(work, name)
   cpSync(code, dir, { recursive: true, verbatimSymlinks: true })
   if (existsSync(join(tests, 'test'))) cpSync(join(tests, 'test'), join(dir, 'test'), { recursive: true })
   return dir
 }
 
-function skillSize(tree) {
+function skillSize(tree: string) {
   const dir = join(tree, SKILLS)
   if (!existsSync(dir)) return 0
   return readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -197,7 +206,7 @@ function skillSize(tree) {
 }
 
 /** PR の説明から、見出しの下の文を取り出す。書式に残っているコメントは、書いたことにしない。 */
-function section(body, title) {
+function section(body: string, title: string) {
   const lines = body.replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)
   const start = lines.findIndex((line) => line.replace(/^#+\s*/, '').trim() === title && line.startsWith('#'))
   if (start === -1) return ''
@@ -206,11 +215,11 @@ function section(body, title) {
   return rest.slice(0, end === -1 ? undefined : end).join('\n').trim()
 }
 
-function changedFiles(repo) {
+function changedFiles(repo: string) {
   return git(repo, 'diff', '--name-only', '--no-renames', '-z', 'HEAD^1', 'HEAD').split('\0').filter(Boolean)
 }
 
-function checkout(repo, commit, dir) {
+function checkout(repo: string, commit: string, dir: string) {
   mkdirSync(dir)
   const archive = spawnSync('git', ['-C', repo, 'archive', '--format=tar', commit], { maxBuffer: 1 << 28 })
   if (archive.status !== 0) throw new Error(`${commit} を取り出せない: ${archive.stderr}`)
@@ -220,25 +229,25 @@ function checkout(repo, commit, dir) {
   return dir
 }
 
-function installDependencies(dir) {
-  const lock = (root) => readFileSync(join(root, 'package-lock.json'), 'utf8')
+function installDependencies(dir: string) {
+  const lock = (root: string) => readFileSync(join(root, 'package-lock.json'), 'utf8')
   const own = join(OWN_ROOT, 'node_modules')
   if (existsSync(own) && lock(dir) === lock(OWN_ROOT)) return symlinkSync(own, join(dir, 'node_modules'))
   const { status, stderr } = spawnSync('npm', ['ci', '--ignore-scripts'], { cwd: dir, encoding: 'utf8' })
   if (status !== 0) throw new Error(`依存する部品を入れられない: ${stderr}`)
 }
 
-function git(repo, ...args) {
+function git(repo: string, ...args: string[]) {
   const { status, stdout, stderr } = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' })
   if (status !== 0) throw new Error(`git ${args[0]}: ${stderr}`)
   return stdout
 }
 
 /** PR のコードを動かす。鍵などの環境変数は渡さない。 */
-function run(cwd, args) {
+function run(cwd: string, args: string[]) {
   const { PATH, HOME } = process.env
   const options = { cwd, timeout: 300_000, maxBuffer: 1 << 26, env: { PATH, HOME } }
-  return new Promise((done) => {
+  return new Promise<Output>((done) => {
     execFile(process.execPath, args, options, (error, stdout, stderr) => done({ status: error ? error.code : 0, stdout, stderr }))
   })
 }
@@ -246,7 +255,7 @@ function run(cwd, args) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [repo, out] = process.argv.slice(2)
   if (!repo || !out) {
-    console.error('使い方: node gate/gate.js <PR をマージした形のリポジトリ> <結果を書くフォルダ>')
+    console.error('使い方: node gate/gate.ts <PR をマージした形のリポジトリ> <結果を書くフォルダ>')
     process.exit(2)
   }
   const { ok, ready, memo } = await gate(resolve(repo), process.env.PR_BODY)

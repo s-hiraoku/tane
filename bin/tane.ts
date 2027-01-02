@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { check } from './check.js'
-import { init } from './init.js'
+import { check } from './check.ts'
+import type { Located } from './check.ts'
+import { init } from './init.ts'
 
 const EXT = '.feature'
 const APP_FILE = `アプリ${EXT}`
@@ -24,13 +25,13 @@ function setUp() {
     console.log(changed.length ? `tane の決まりを入れた: ${changed.join('、')}` : 'tane の決まりは、もう入っている')
     return 0
   } catch (error) {
-    console.error(`tane の決まりを入れられない: ${error.message}`)
+    console.error(`tane の決まりを入れられない: ${(error as Error).message}`)
     return 2
   }
 }
 
 /** 結果を表示し、終了コードを返す。0: 機械でわかる問題なし、1: 下書き、2: 読めない */
-function report(path) {
+function report(path: string) {
   let files
   let nested
   try {
@@ -38,13 +39,14 @@ function report(path) {
     nested = listed.nested
     files = listed.paths.map((file) => ({ file, source: readFileSync(file, 'utf8') }))
   } catch (error) {
-    if (!error.code) throw error
-    console.error(`${error.path ?? path}: 開けない（${error.code}）`)
+    const { code, path: failed } = error as NodeJS.ErrnoException
+    if (!code) throw error
+    console.error(`${failed ?? path}: 開けない（${code}）`)
     return 2
   }
 
   const result = check(files)
-  const list = (problems) => {
+  const list = (problems: Located[]) => {
     for (const { file, line, message } of problems) console.log(`   ${file}:${line}: ${message}`)
   }
   if (result.unreadable) {
@@ -96,9 +98,9 @@ function report(path) {
 }
 
 /** 調べるファイルの並びと、入れ子のフォルダにあったファイル。フォルダなら アプリ.feature を先頭にする。 */
-function listFiles(path) {
+function listFiles(path: string) {
   if (!statSync(path).isDirectory()) return { paths: [path], nested: [] }
-  const genes = readdirSync(path, { recursive: true }).filter((name) => name.endsWith(EXT))
+  const genes = readdirSync(path, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith(EXT))
   const nested = genes
     .filter((name) => dirname(name) !== '.')
     .map((name) => join(path, name))

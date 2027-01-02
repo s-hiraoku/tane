@@ -17,4 +17,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run typecheck
       - run: npm test
+      # 配る形（JavaScript に変換した物）が、ほかのフォルダから動くかを確かめる。
+      - run: |
+          npm pack --pack-destination "$RUNNER_TEMP"
+          cd "$(mktemp -d)"
+          npx --yes "$RUNNER_TEMP"/tane-*.tgz init
+          test -s AGENTS.md
