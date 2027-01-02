@@ -1,7 +1,7 @@
 // 通す条件が、わざと壊した PR で本当に落ちるかを確かめる。
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
@@ -36,6 +36,22 @@ const improvement = {
   'test/聞き漏らし/900-移動先/直し.feature': missed.replace('  ルール:', '  @問い:移動先\n  ルール:'),
 }
 
+/**
+ * 調べる PR に入れるテスト。通す条件は1つの PR でテストを3回動かすので、tane の全部のテストを入れると、とても遅くなる。
+ * 全部のテストは npm test が別に動かす。ここでは、条件が落ちるかを確かめるのに要る物だけにする。
+ */
+const TESTS = ['test/cases.test.ts']
+const TAG_TEST = 'test/tag.test.ts'
+const tagTest = `import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { check } from '../bin/check.ts'
+
+test('タグの書き間違いを見つける', () => {
+  const source = ${JSON.stringify(gene('  @人がみる\n  ルール: 写真を分ける'))}
+  assert.match(JSON.stringify(check([{ file: 'a.feature', source }])), /書き間違いかもしれない/)
+})
+`
+
 /** 今の tane に files の変更を足した PR を作り、通す条件にかける。値が undefined のファイルは消す。 */
 async function judge(files: Record<string, string | undefined>, body?: string) {
   const repo = mkdtempSync(join(tmpdir(), 'tane-pr-'))
@@ -44,13 +60,12 @@ async function judge(files: Record<string, string | undefined>, body?: string) {
     assert.equal(status, 0, stderr)
   }
   try {
-    for (const name of ['bin', '種類', 'test', 'gate', '見本', '.claude', 'package.json', 'package-lock.json']) {
+    for (const name of ['bin', '種類', ...TESTS, 'gate', '見本', '.claude', 'package.json', 'package-lock.json']) {
       cpSync(join(root, name), join(repo, name), { recursive: true })
     }
     writeFileSync(join(repo, '種類/共通/問い.json'), '[]')
-    rmSync(join(repo, 'test/聞き漏らし'), { recursive: true, force: true })
-    // git を何度も動かして遅く、ここで確かめることには要らない。
-    rmSync(join(repo, 'test/app.test.ts'))
+    writeFileSync(join(repo, TAG_TEST), tagTest)
+    mkdirSync(join(repo, 'test/聞き漏らし'))
     git('init', '-q')
     git('add', '-A')
     git('commit', '-qm', '直す前')
@@ -101,12 +116,11 @@ describe('通す条件', { concurrency: 4 }, () => {
 
   test('テストを消しても、直す前のテストで見つかる', async () => {
     const broken = read('bin/check.ts').replace("const KNOWN_TAGS = [UNCONFIRMED, '@人が見る']", 'const KNOWN_TAGS = [UNCONFIRMED]')
-    assertFails(await judge({ ...improvement, 'bin/check.ts': broken, 'test/check.test.ts': undefined }), '直す前からあるテストも通る')
+    assertFails(await judge({ ...improvement, 'bin/check.ts': broken, [TAG_TEST]: undefined }), '直す前からあるテストも通る')
   })
 
   test('テストが1件も動かない PR は落ちる', async () => {
-    const tests = readdirSync(join(root, 'test')).filter((name) => name.endsWith('.test.ts') && name !== 'app.test.ts')
-    const none = Object.fromEntries(tests.map((name) => [`test/${name}`, undefined]))
+    const none = Object.fromEntries([...TESTS, TAG_TEST].map((name) => [name, undefined]))
     assertFails(await judge(none), 'テストが1件以上動き')
   })
 
