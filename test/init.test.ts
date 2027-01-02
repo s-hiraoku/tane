@@ -29,11 +29,13 @@ function inRepo(run: (repo: Repo) => void) {
   }
 }
 
-test('空のリポジトリでは、AGENTS.md だけを作る', () => {
+test('空のリポジトリに、AGENTS.md と検査のワークフローだけを作る', () => {
   inRepo(({ dir, init, read }) => {
     assert.equal(init().status, 0)
-    assert.deepEqual(readdirSync(dir), ['AGENTS.md'])
-    assert.match(read('AGENTS.md'), /聞き漏らしを tane に返す/)
+    assert.deepEqual(readdirSync(dir), ['.github', 'AGENTS.md'])
+    assert.deepEqual(readdirSync(join(dir, '.github/workflows')), ['tane-check.yml', 'tane.yml'])
+    assert.match(read('AGENTS.md'), /気づきを tane に返す/)
+    assert.match(read('.github/workflows/tane-check.yml'), /app\.yml@main\n/)
   })
 })
 

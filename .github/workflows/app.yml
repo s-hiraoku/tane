@@ -1,0 +1,109 @@
+# アプリのリポジトリから呼ばれる検査と送信。`tane init` が入れる tane-check.yml が、版を固定して呼ぶ。
+name: app
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 使う tane のコミット
+        type: string
+        required: true
+    secrets:
+      TANE_ISSUE_TOKEN:
+        description: tane の Issue だけを書ける鍵
+        required: false
+
+permissions: {}
+
+jobs:
+  check:
+    # fork からの PR には結果が付かない。必須にしていれば、マージできない。
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.pull_requests[0]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: tane-check-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: true
+    # PR のファイルは読むだけで、中のコードは動かさない。
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: gh api "repos/$GH_REPO/statuses/$HEAD_SHA" -f state=pending -f context='tane の検査' -f description=調べています -f target_url="$RUN_URL" --silent
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/pull/${{ env.PR }}/merge
+          path: app
+          fetch-depth: 2
+          persist-credentials: false
+      - run: test "$(git -C app rev-parse HEAD^2)" = "$HEAD_SHA"
+      - uses: actions/checkout@v7
+        with:
+          repository: s-hiraoku/tane
+          ref: ${{ inputs.version }}
+          path: tane
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+        working-directory: tane
+      - id: check
+        run: |
+          PR_BODY=$(gh api "repos/$GH_REPO/pulls/$PR" --jq '.body // ""') node tane/bin/app.ts check app out
+      - if: always() && !cancelled()
+        env:
+          RESULT: ${{ steps.check.outcome }}
+        run: |
+          if [ "$RESULT" = success ]; then state=success; text=満たしています; else state=failure; text=満たしていません; fi
+          gh api "repos/$GH_REPO/statuses/$HEAD_SHA" -f state=$state -f context='tane の検査' -f description=$text -f target_url="$RUN_URL" --silent
+          [ -f out/memo.md ] || exit 0
+          cat out/memo.md >> "$GITHUB_STEP_SUMMARY"
+          # 知らせが飛ぶのは新しいコメントだけなので、人が決められるようになるまで書かない。
+          if [ "$(cat out/ready)" = true ]; then
+            gh label create 判断待ち --color FBCA04 --description '条件を調べ終え、人が決めるのを待っている' --force
+            gh pr comment "$PR" --body-file out/memo.md --edit-last --create-if-none
+            gh api "repos/$GH_REPO/issues/$PR/labels" -f 'labels[]=判断待ち' --silent
+          else
+            gh pr comment "$PR" --body-file out/memo.md --edit-last || true
+            gh api -X DELETE "repos/$GH_REPO/issues/$PR/labels/%E5%88%A4%E6%96%AD%E5%BE%85%E3%81%A1" --silent || true
+          fi
+
+  send:
+    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # 続けてマージした時に、同じ記録を二度出さない。
+    concurrency:
+      group: tane-send
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: app
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: s-hiraoku/tane
+          ref: ${{ inputs.version }}
+          path: tane
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+        working-directory: tane
+      - run: node tane/bin/app.ts send app
+        env:
+          TANE_ISSUE_TOKEN: ${{ secrets.TANE_ISSUE_TOKEN }}

@@ -24,6 +24,7 @@ function setUp() {
   try {
     const changed = init(process.cwd())
     console.log(changed.length ? `tane の決まりを入れた: ${changed.join('、')}` : 'tane の決まりは、もう入っている')
+    console.log('次に本人がすること: 秘密の値 TANE_ISSUE_TOKEN（tane の Issue だけを書ける鍵）を登録し、「tane の検査」を main の必須の検査にする')
     return 0
   } catch (error) {
     console.error(`tane の決まりを入れられない: ${(error as Error).message}`)
