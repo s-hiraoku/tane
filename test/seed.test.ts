@@ -72,7 +72,7 @@ test('種として足りない所を見つける', () => {
 })
 
 test('登録する前に、元のアプリの名前と、鍵や連絡先の形をした文字を見つける', () => {
-  const found = (text: string) => leaks(`${seed}\n${text}`, ['hana-yoyaku', '予約'], '予約')
+  const found = (text: string) => leaks(`${seed}\n${text}`, ['hana-yoyaku', '予約'], ['予約'])
   assert.deepEqual(found(''), [])
   for (const [text, expected] of [
     ['hana-yoyaku', /名前「hana-yoyaku」/],

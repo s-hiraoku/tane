@@ -13,7 +13,7 @@ const seed = readSeeds().get(kind.normalize('NFC'))
 if (!seed) throw new Error(`種類/${kind}/種.feature がない`)
 
 if (command === 'check' && path && repository) {
-  const problems = [...seedProblems(kind, seed), ...leaks(seed, names(path, repository), kind)]
+  const problems = [...seedProblems(kind, seed), ...leaks(seed, names(path, repository), [kind])]
   for (const problem of problems) console.log(`- ${problem}`)
   process.exitCode = problems.length ? 1 : 0
 } else if (command === 'compare' && path) {

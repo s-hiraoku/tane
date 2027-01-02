@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { readKinds } from './kinds.ts'
 import { section } from './section.ts'
 
 /** アプリの AI が tane への気づきを1つずつ書く場所。 */
@@ -31,12 +32,12 @@ export function reportProblems(text: string, names: string[]) {
   for (const name of ['アプリの種類', '見つかったこと', ...(extra ? [extra] : [])]) {
     if (!section(text, name)) problems.push(`「## ${name}」がない`)
   }
-  const generic = section(text, 'アプリの種類')
-  return [...problems, ...leaks(text, names, generic, [URL_PART, ...PRIVATE])]
+  // 記録に書いた種類は、アプリの名前かもしれないので信じない。tane にある種類の名前だけは、出してよい。
+  return [...problems, ...leaks(text, names, [...readKinds().keys()], [URL_PART, ...PRIVATE])]
 }
 
 /** 公開の場所に出せない所。generic は、名前と同じでも出してよい、種類の言葉。 */
-export function leaks(text: string, names: string[], generic: string, patterns = PRIVATE) {
+export function leaks(text: string, names: string[], generic: string[], patterns = PRIVATE) {
   const lower = text.toLowerCase()
   return [
     ...patterns.filter(([pattern]) => pattern.test(text)).map(([, label]) => `${label}が入っている。公開されるので消す`),

@@ -154,3 +154,8 @@ test('記録に、鍵や電話番号の形をした文字があれば、送ら�
     assert.match(reportProblems(`${report}\n${text}\n`, []).join(), expected)
   }
 })
+
+test('アプリの種類にアプリの名前を書いても、名前を見逃さない', () => {
+  const leaked = report.replace('在庫の記録', 'hanako-zaiko').replace('同じ物が2つ並んだ。', 'hanako-zaiko で、同じ物が2つ並んだ。')
+  assert.match(reportProblems(leaked, ['hanako-zaiko']).join(), /名前「hanako-zaiko」が入っている/)
+})
