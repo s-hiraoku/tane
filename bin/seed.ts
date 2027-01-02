@@ -1,0 +1,43 @@
+import { createHash } from 'node:crypto'
+import { check, confirmable, itemOf, ORIGIN, QUESTIONS, TO_DECIDE, UNCONFIRMED, USE } from './check.ts'
+
+/** 選ぶための一覧。中身は出さず、名前と、どんな時に使うかだけを並べる。 */
+export function seedList(seeds: Map<string, string>) {
+  return [...seeds].map(([name, source]) => `${name}: ${itemOf(source, USE)}`)
+}
+
+/**
+ * 種を写して、新しいアプリの遺伝子の始まりを作る。
+ * 本人がまだ見ていないので、ルール、シナリオ、説明文のすべてに @未確認 を付ける。
+ */
+export function startFrom(name: string, source: string) {
+  const { purposeEnd, described, nodes, optional } = confirmable(source)
+  const version = createHash('sha256').update(source).digest('hex').slice(0, 8)
+  const marks = new Map(nodes.map(({ tags, location }) => [tags.at(-1)?.location.line ?? location.line, tags.length > 0]))
+  return source.split(/\r?\n/).flatMap((text, index) => {
+    const line = index + 1
+    const marked = described.includes(line) ? `${text.trimEnd()} ${UNCONFIRMED}` : text
+    if (line === purposeEnd) return [marked, '', `  アプリの種類: ${name}`, `  ${ORIGIN}: ${name}（版 ${version}）`]
+    if (optional.has(line)) return []
+    if (described.includes(line)) return [marked]
+    const tagged = marks.get(line)
+    if (tagged === undefined) return [text]
+    return tagged ? [`${text.trimEnd()} ${UNCONFIRMED}`] : [`${text.match(/^\s*/)![0]}${UNCONFIRMED}`, text]
+  }).join('\n').replace(/\n{3,}/g, '\n\n')
+}
+
+/** 種として成り立っていない所。写した時と同じ形にして調べ、その種類の問いにも当てる。 */
+export function seedProblems(name: string, source: string, questions = QUESTIONS) {
+  const problems = [USE, TO_DECIDE].filter((item) => !itemOf(source, item)).map((item) => `「${item}」がない`)
+  if (source.includes(UNCONFIRMED)) problems.push(`${UNCONFIRMED} が残っている`)
+  const result = check([{ file: '種.feature', source }], questions)
+  if (result.unreadable) return [...problems, ...result.unreadable.map(({ line, message }) => `${line}行目: ${message}`)]
+  const copied = check([{ file: '種.feature', source: startFrom(name, source) }], questions)
+  if (copied.unreadable) throw new Error(`写した種が読めない: ${copied.unreadable[0]?.message}`)
+  const undecided = result.unanswered.filter(({ message }) => message.startsWith('まだ決めていない')).length
+  return [
+    ...problems,
+    ...[...copied.complete, ...copied.checkable, ...copied.consistent].map(({ message }) => message),
+    ...copied.unanswered.slice(undecided).map(({ message }) => message),
+  ]
+}

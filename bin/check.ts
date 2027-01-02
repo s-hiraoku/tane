@@ -18,11 +18,18 @@ type Line = { line: number; text: string }
 
 const ITEMS = ['言葉', '外とのつながり', 'しないこと', '自由に決めてよいこと']
 const KIND = 'アプリの種類'
-const UNCONFIRMED = '@未確認'
+/** 遺伝子のベースにした種（Genome）。使わなかった時は「なし」。 */
+export const ORIGIN = 'もとの Genome'
+/** 種に書く、選ぶための短い説明。 */
+export const USE = 'どんな時に使うか'
+/** 種に書く、アプリごとに答えが変わること。写した後、答えをルールにしたら行を消す。 */
+export const TO_DECIDE = '対話で決めること'
+const OPTIONAL_ITEMS = [KIND, ORIGIN, USE, TO_DECIDE]
+export const UNCONFIRMED = '@未確認'
 const TAGS_AT_END = /(?:\s*@[^\s@]+)+$/
 const KNOWN_TAGS = [UNCONFIRMED, '@人が見る']
 /** 出てきても、問いのきっかけにしない項目。 */
-const NOT_ASKED = [KIND, 'しないこと', '自由に決めてよいこと']
+const NOT_ASKED = [...OPTIONAL_ITEMS, 'しないこと', '自由に決めてよいこと']
 const answerTag = (question: Question) => `@問い:${question.id}`
 
 /** 問いの表。kind が共通か、遺伝子に書いた種類と同じ問いだけを使う。遺伝子に words のどれかが出たら ask を聞く。issue は、その問いの元になった tane の Issue。 */
@@ -60,7 +67,10 @@ export function check(files: Source[], questions = QUESTIONS): (Findings & { unr
       ...collect([app], ({ feature, lines }) => findRepeatedWords(feature, lines)),
       ...findRepeatedRules(genes),
     ],
-    unanswered: findUnanswered(genes, questions.filter(({ kind }) => kind === COMMON || kinds.includes(kind))),
+    unanswered: [
+      ...collect([app], ({ feature, lines }) => findUndecided(feature, lines)),
+      ...findUnanswered(genes, questions.filter(({ kind }) => kind === COMMON || kinds.includes(kind))),
+    ],
     unconfirmed: collect(genes, ({ feature, rules, lines }) => findUnconfirmed(feature, rules, lines)),
   }
 }
@@ -75,6 +85,21 @@ export function appKinds(files: Source[]) {
 function kindsIn(feature: Feature, lines: string[]) {
   const content = readDescription(feature, lines).items.get(KIND)?.content ?? []
   return content.flatMap(({ text }) => text.replace(TAGS_AT_END, '').split(/[、,]/)).map((kind) => kind.replace(/^[-*]\s*/, '').trim().normalize('NFC')).filter((kind) => kind && kind !== 'なし')
+}
+
+/** 機能の説明文にある項目の中身。なければ undefined。 */
+export function itemOf(source: string, name: string) {
+  const { feature } = parse(source)
+  return feature && readDescription(feature, source.split(/\r?\n/)).items.get(name)?.content.map(({ text }) => text.replace(TAGS_AT_END, '')).join(' ')
+}
+
+/** 種から写した「対話で決めること」のうち、まだ残っているもの。 */
+function findUndecided(feature: Feature, lines: string[]) {
+  const content = readDescription(feature, lines).items.get(TO_DECIDE)?.content ?? []
+  return content.flatMap(({ line, text }) => {
+    const body = text.replace(TAGS_AT_END, '').replace(/^[-*]\s*/, '')
+    return body === 'なし' ? [] : [{ line, message: `まだ決めていない: ${body}（答えをルールにしたら、この行を消す）` }]
+  })
 }
 
 function collect<G extends { file: string }, P extends { line: number }>(genes: G[], find: (gene: G) => P[]) {
@@ -117,7 +142,7 @@ function readDescription(feature: Feature, lines: string[]) {
   for (let line = feature.location.line + 1; line < descriptionEnd(feature, lines); line++) {
     const text = lines[line - 1]!.trim()
     if (!text || text.startsWith('#')) continue
-    const item = [KIND, ...ITEMS].find((name) => new RegExp(`^${name}\\s*([:：]|$)`).test(text))
+    const item = [...OPTIONAL_ITEMS, ...ITEMS].find((name) => new RegExp(`^${name}\\s*([:：]|$)`).test(text))
     if (!item) {
       current.push({ line, text })
       continue
@@ -127,6 +152,25 @@ function readDescription(feature: Feature, lines: string[]) {
     items.set(item, { line, content: current })
   }
   return { purpose, items }
+}
+
+/** 種の中で、本人の確認が要る行。ルールとシナリオは行の上に、説明文は行の終わりに印を付ける。 */
+export function confirmable(source: string) {
+  const { feature, errors } = parse(source)
+  if (!feature) throw new Error(`Gherkin として読めない: ${errors[0]?.message}`)
+  const lines = source.split(/\r?\n/)
+  const { purpose, items } = readDescription(feature, lines)
+  const described = [...items].flatMap(([name, { content }]) => (OPTIONAL_ITEMS.includes(name) ? [] : content))
+  const rules = feature.children.flatMap(({ rule }) => rule ?? [])
+  return {
+    purposeEnd: purpose.at(-1)?.line ?? feature.location.line,
+    described: [...purpose, ...described].map(({ line }) => line),
+    nodes: [...rules, ...[feature, ...rules].flatMap(scenariosOf)],
+    optional: new Set(OPTIONAL_ITEMS.flatMap((name) => {
+      const item = items.get(name)
+      return item && name !== TO_DECIDE ? [item.line, ...item.content.map(({ line }) => line)] : []
+    })),
+  }
 }
 
 function checkPurpose(feature: Feature, purpose: Line[]) {

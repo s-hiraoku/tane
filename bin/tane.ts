@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { appKinds, check } from './check.ts'
+import { appKinds, check, itemOf, ORIGIN } from './check.ts'
 import type { Located } from './check.ts'
 import { init } from './init.ts'
-import { COMMON, readKinds } from './kinds.ts'
+import { COMMON, readKinds, readSeeds } from './kinds.ts'
+import { seedList, startFrom } from './seed.ts'
 
 const EXT = '.feature'
 const APP_FILE = `アプリ${EXT}`
@@ -15,9 +16,25 @@ const paths = process.argv.slice(2)
 if (paths.length === 0 || paths.some((path) => path.startsWith('-'))) {
   console.error('使い方: tane アプリ名.feature または tane アプリ名のフォルダ')
   console.error('        tane init（アプリのリポジトリに、tane の決まりを入れる）')
+  console.error('        tane 種（今ある種の一覧） または tane 種 <名前>（種の写しを出す）')
   process.exit(2)
 }
-process.exitCode = paths[0] === 'init' && paths.length === 1 ? setUp() : Math.max(...paths.map(report))
+if (paths[0] === 'init' && paths.length === 1) process.exitCode = setUp()
+else if (paths[0] === '種' && paths.length <= 2) process.exitCode = showSeed(paths[1])
+else process.exitCode = Math.max(...paths.map(report))
+
+/** 種の一覧か、選んだ種の写しを表示し、終了コードを返す。ファイルには書かないので、話した中身を上書きしない。 */
+function showSeed(name?: string) {
+  const seeds = readSeeds()
+  const source = name && seeds.get(name.normalize('NFC'))
+  if (name && !source) {
+    console.error(`種「${name}」はない`)
+    return 2
+  }
+  if (name && source) console.log(startFrom(name.normalize('NFC'), source))
+  else console.log(seeds.size ? seedList(seeds).join('\n') : '種は、まだない。共通の問いだけで、一から作る')
+  return 0
+}
 
 /** 今いるフォルダに tane の決まりを入れ、終了コードを返す。 */
 function setUp() {
@@ -69,6 +86,11 @@ function report(path: string) {
   const total = ruleCounts.reduce((sum, { count }) => sum + count, 0)
   console.log(`${path}: ルール ${total}個`)
   console.log(`アプリの種類: ${describeKinds(appKinds(files))}`)
+  const seeds = readSeeds()
+  if (seeds.size > 0 && itemOf(files[0]!.source, ORIGIN) === undefined) {
+    console.log(`種: 使うか決めていない。話に合う種が下にあれば、理由と一緒に本人に1つすすめ、よければ「tane 種 <名前>」の写しを遺伝子に合わせる。なければ「${ORIGIN}: なし」と書く`)
+    for (const line of seedList(seeds)) console.log(`   ${line}`)
+  }
   for (const { file, count } of ruleCounts) {
     if (files.length > 1) console.log(`   ${file}: ${count}個`)
     if (count > RULES_PER_FILE) {

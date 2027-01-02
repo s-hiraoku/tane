@@ -265,3 +265,13 @@ test('種類ごとの問いは、遺伝子に書いた種類と合う時だけ�
   assert.equal(findings([{ file: 'a.feature', source: withKind('ゲーム'.normalize('NFD')) }], game).unanswered.length, 1)
   assert.deepEqual(appKinds([{ file: 'a.feature', source: withKind('ゲーム、予約') }]), ['ゲーム', '予約'])
 })
+
+test('対話で決めることは、行を消すまで、答えのない問いとして残る', () => {
+  const source = edit('  言葉\n', '  対話で決めること\n  - いつまで直せるか\n\n  言葉\n')
+  const { complete, unanswered } = check(source)
+  assert.deepEqual(complete, [])
+  assert.deepEqual(unanswered.map(({ line }) => line), [lineOf(source, 'いつまで直せるか')])
+  assert.match(unanswered[0]!.message, /まだ決めていない: いつまで直せるか/)
+  assert.deepEqual(check(source.replace('  - いつまで直せるか\n', '')).unanswered, [])
+  assert.deepEqual(check(source.replace('- いつまで直せるか', 'なし')).unanswered, [])
+})
