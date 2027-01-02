@@ -1,0 +1,84 @@
+# tane の PR が「通す条件」を満たすかを調べ、通ったら判断メモを付ける。
+# pull_request_target は main にあるこのファイルで動くので、PR の中で条件をゆるめても効かない。
+name: gate
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: 通す条件
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # PR のコードを動かすので、書き込みの権限も、鍵も渡さない。
+    permissions:
+      contents: read
+    steps:
+      # job を飛ばすと合格として扱われるので、ここで落とす。
+      - name: fork からの PR は、自動では調べない
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo '::error::fork からの PR のコードは、自動では動かさない。中身を見てから、このリポジトリのブランチで出し直す'
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          path: main
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.pull_request.number }}/merge
+          path: pr
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+        working-directory: main
+      - run: node main/gate/gate.js pr out
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+      - if: always() && hashFiles('out/memo.md') != ''
+        run: cat out/memo.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always() && hashFiles('out/memo.md') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: memo
+          path: out
+
+  memo:
+    name: 判断メモ
+    needs: gate
+    if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: memo
+          path: out
+      # 知らせが飛ぶのは新しいコメントだけなので、人が決められるようになるまで書かず、あとは同じコメントを書き直す。
+      - run: |
+          if [ "$(cat out/ready)" = true ]; then
+            gh label create 判断待ち --color FBCA04 --description '条件を調べ終え、人が決めるのを待っている' --force
+            gh pr comment "$PR" --body-file out/memo.md --edit-last --create-if-none
+            gh api "repos/$GH_REPO/issues/$PR/labels" -f 'labels[]=判断待ち' --silent
+          else
+            gh pr comment "$PR" --body-file out/memo.md --edit-last || true
+            gh api -X DELETE "repos/$GH_REPO/issues/$PR/labels/%E5%88%A4%E6%96%AD%E5%BE%85%E3%81%A1" --silent || true
+          fi

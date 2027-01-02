@@ -29,6 +29,7 @@ test('スキルの見本は、@未確認 のほかに問題がない', () => {
     complete: [],
     checkable: [],
     consistent: [],
+    unanswered: [],
     unconfirmed: [],
   })
   const { unconfirmed } = check(sample)
@@ -204,4 +205,41 @@ test('コマンドは、入れ子のフォルダの .feature を下書きにし�
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+const questions = [{ id: '戻せるか', words: ['支払い', '払う'], ask: '取り消せるか。', issue: 1 }]
+const ask = (source) => checkFiles([{ file: 'a.feature', source }], questions)
+
+test('言葉が出ているのに答えのない問いを、言葉が最初に出た行で示す', () => {
+  const [found, ...rest] = ask(good).unanswered
+  assert.deepEqual(rest, [])
+  assert.equal(found.line, lineOf(good, '1000円払う'))
+  assert.match(found.message, /「払う」がある。取り消せるか。（答えの印: @問い:戻せるか）/)
+})
+
+test('答えの印を、ルールにも、項目の行の終わりにも付けられる', () => {
+  assert.deepEqual(ask(edit('  @人が見る', '  @人が見る @問い:戻せるか')).unanswered, [])
+  for (const marks of ['@問い:戻せるか @未確認', '@未確認 @問い:戻せるか']) {
+    const source = edit('ログイン、外貨', `ログイン、外貨 ${marks}`)
+    const { unanswered, unconfirmed } = ask(source)
+    assert.deepEqual(unanswered, [])
+    assert.deepEqual(unconfirmed, [{ file: 'a.feature', line: lineOf(source, '外貨'), message: '「しないこと: ログイン、外貨」' }])
+  }
+  assert.match(ask(edit('@人が見る', '@人が見る @問い:戻せる')).complete[0].message, /「@問い:戻せるか」の書き間違い/)
+})
+
+test('しないこと、自由に決めてよいこと、コメントにしか言葉がなければ、聞かない', () => {
+  const without = good.replaceAll('払', '出')
+  assert.deepEqual(ask(without).unanswered, [])
+  for (const [from, to] of [['ログイン、外貨', '支払い'], ['見た目、使う技術', '支払い'], ['# language: ja', '# language: ja\n# 支払い']]) {
+    assert.deepEqual(ask(without.replace(from, to)).unanswered, [])
+  }
+})
+
+test('別のファイルの言葉と答えも、1つのアプリとして見る', () => {
+  const app = good.replaceAll('払', '出')
+  const paid = feature.replace('Bが渡す', 'Bが払う')
+  const both = (source) => checkFiles([{ file: 'アプリ.feature', source: app }, { file: '精算.feature', source }], questions).unanswered
+  assert.deepEqual(both(paid).map(({ file, line }) => [file, line]), [['精算.feature', lineOf(paid, '払う')]])
+  assert.deepEqual(both(paid.replace('  ルール:', '  @問い:戻せるか\n  ルール:')), [])
 })
