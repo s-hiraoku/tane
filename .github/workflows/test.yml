@@ -23,5 +23,5 @@ jobs:
       - run: |
           npm pack --pack-destination "$RUNNER_TEMP"
           cd "$(mktemp -d)"
-          npx --yes "$RUNNER_TEMP"/tane-*.tgz init
+          npx --yes --package "$(echo "$RUNNER_TEMP"/tane-*.tgz)" tane init
           test -s AGENTS.md
