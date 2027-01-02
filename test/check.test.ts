@@ -261,5 +261,7 @@ test('種類ごとの問いは、遺伝子に書いた種類と合う時だけ�
   for (const kind of ['予約', 'ゲーム、予約', '予約 @未確認']) assert.equal(askKind(withKind(kind)).unanswered.length, 1, kind)
   assert.deepEqual(askKind(withKind('予約')).complete, [])
   assert.equal(ask(withKind('ゲーム')).unanswered.length, 1)
+  const game = [{ ...questions[0]!, kind: 'ゲーム' }]
+  assert.equal(findings([{ file: 'a.feature', source: withKind('ゲーム'.normalize('NFD')) }], game).unanswered.length, 1)
   assert.deepEqual(appKinds([{ file: 'a.feature', source: withKind('ゲーム、予約') }]), ['ゲーム', '予約'])
 })

@@ -74,7 +74,7 @@ export function appKinds(files: Source[]) {
 
 function kindsIn(feature: Feature, lines: string[]) {
   const content = readDescription(feature, lines).items.get(KIND)?.content ?? []
-  return content.flatMap(({ text }) => text.replace(TAGS_AT_END, '').split(/[、,]/)).map((kind) => kind.replace(/^[-*]\s*/, '').trim()).filter((kind) => kind && kind !== 'なし')
+  return content.flatMap(({ text }) => text.replace(TAGS_AT_END, '').split(/[、,]/)).map((kind) => kind.replace(/^[-*]\s*/, '').trim().normalize('NFC')).filter((kind) => kind && kind !== 'なし')
 }
 
 function collect<G extends { file: string }, P extends { line: number }>(genes: G[], find: (gene: G) => P[]) {
